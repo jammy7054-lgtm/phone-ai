@@ -82,3 +82,56 @@ automatically (delete `tokenizer.json` in the checkpoint folder or use
   (`torch.cuda.max_memory_allocated`, 0 on CPU), elapsed seconds, LR.
 - Fluent English is never claimed from loss reduction alone — judge the
   fixed-prompt samples.
+
+## Next stage: bigger corpus, best checkpoint, overfitting control
+
+First 300-step run (88,073,472 params, vocab 3417): train loss fell
+5.20 → 1.93 while validation loss rose 4.48 → 5.19. That is
+overfitting: the model memorised the tiny 77k-char dataset and got
+worse at predicting unseen text, so samples stayed gibberish. More
+parameters will not fix a lack of diverse data, and forcing vocab to
+16,384 just to hit 100M is not the priority.
+
+Tokenizer/checkpoint compatibility: the existing checkpoint
+(`latest.pt`, preserved as the first successful training checkpoint)
+uses vocab 3417. Changing the tokenizer changes embedding/output
+shapes and makes that checkpoint incompatible. So `train.py` now keeps
+the existing `tokenizer.json` in the checkpoint folder whenever it is
+present — including with `--fresh` — and only retrains it if you pass
+`--fresh-tokenizer` (which prints a warning). New corpus text is simply
+encoded with the kept tokenizer.
+
+Build a much larger, diverse, clean English corpus on Drive:
+
+```bash
+!pip install -q datasets
+!python prepare_corpus.py --tinystories-mb 50 --wikitext-mb 50
+# writes /content/drive/MyDrive/foundation-004-data/*.txt
+# + corpus_manifest.json (sources, licenses, counts)
+```
+
+`prepare_corpus.py` streams capped subsets of TinyStories
+(roneneldan/TinyStories) and WikiText-103 (Salesforce/wikitext,
+wikitext-103-raw-v1), cleans text, deduplicates lines globally, and
+mixes in our 7 local category files at small weight. Use
+`--local-only` for a no-download build; if `datasets` is missing or a
+download fails it stops with a clear error instead of faking a corpus.
+
+Train on the corpus, resuming the existing checkpoint, with frequent
+validation and best-checkpoint saving:
+
+```bash
+!python train.py --data-dir /content/drive/MyDrive/foundation-004-data \
+    --steps 2000 --batch-size 8 --accum 4 \
+    --eval-every 100 --save-every 250 --early-stop-patience 5
+```
+
+- `best.pt` is saved whenever validation loss improves (in addition to
+  `latest.pt` / `step_N.pt`); `best_val_loss` is recorded in every
+  checkpoint and in `metrics.jsonl`, and restored on resume.
+- `--early-stop-patience N` stops after N evals with no val improvement
+  (`--early-stop-min-delta` sets the minimum improvement that counts).
+- Fixed-prompt eval samples are generated and saved at every eval
+  (`eval_samples_step_N.txt/.json`), not only at the end.
+- Track validation loss and the generated samples, not just train
+  loss. Fluent English is never claimed from loss alone.
