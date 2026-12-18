@@ -220,7 +220,7 @@ def eval_loss(model, data, batch, ctx, device, iters=20):
 
 def save_checkpoint(path, model, opt, step, cfg, tok_path, scaler=None,
                     scheduler=None, tokens_processed=0, elapsed_sec=0.0,
-                    vocab_size=None, param_total=None):
+                    vocab_size=None, param_total=None, best_val_loss=None):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     # Keep a tokenizer copy beside every checkpoint dir for exact resume.
     tok_copy = Path(path).parent / "tokenizer.json"
@@ -231,6 +231,7 @@ def save_checkpoint(path, model, opt, step, cfg, tok_path, scaler=None,
                 "tokenizer": str(tok_copy), "tokenizer_path": str(tok_copy),
                 "vocab_size": vocab_size, "param_count": param_total,
                 "tokens_processed": tokens_processed,
+                "best_val_loss": best_val_loss,
                 "elapsed_sec": elapsed_sec,
                 "saved_at": datetime.now(timezone.utc).isoformat(),
                 "scaler": scaler.state_dict() if scaler else None}, path)
@@ -255,7 +256,14 @@ def main():
     ap.add_argument("--save-every", type=int, default=250)
     ap.add_argument("--eval-every", type=int, default=100)
     ap.add_argument("--resume", action="store_true", help="resume latest.pt if present (default behaviour)")
-    ap.add_argument("--fresh", action="store_true", help="ignore existing checkpoint, start from random weights")
+    ap.add_argument("--fresh", action="store_true", help="ignore existing checkpoint, start from random weights (tokenizer is still kept)")
+    ap.add_argument("--fresh-tokenizer", action="store_true",
+                    help="retrain tokenizer even if tokenizer.json exists in checkpoint dir. "
+                         "WARNING: changing vocab makes existing checkpoints incompatible (embedding/output shapes).")
+    ap.add_argument("--early-stop-patience", type=int, default=0,
+                    help="stop after this many evals without val_loss improvement (0 = disabled)")
+    ap.add_argument("--early-stop-min-delta", type=float, default=0.0,
+                    help="minimum val_loss improvement that counts as a new best")
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
@@ -271,15 +279,23 @@ def main():
     tok_path = ckpt_dir / "tokenizer.json"
 
     # Data
-    files = sorted(Path(args.data_dir).glob("*.txt"))
+    # --data-dir may point at a Drive corpus folder, e.g.
+    # /content/drive/MyDrive/foundation-004-data (searched recursively).
+    files = sorted(Path(args.data_dir).rglob("*.txt"))
     if not files: raise SystemExit(f"No .txt files in {args.data_dir}")
     text = "\n".join(f.read_text(encoding="utf-8", errors="replace") for f in files)
     print(f"data: {len(files)} files, {len(text):,} chars")
 
-    # Tokenizer (load saved, else train + save)
-    if tok_path.exists() and not args.fresh:
-        tok = BPETokenizer.load(tok_path); print(f"tokenizer loaded: vocab={tok.vocab_size}")
+    # Tokenizer: keep the existing tokenizer.json in the checkpoint dir
+    # whenever present, so vocab (e.g. 3417) and checkpoint embedding /
+    # output shapes stay compatible. Only --fresh-tokenizer retrains it;
+    # --fresh alone restarts weights but keeps the tokenizer.
+    if tok_path.exists() and not args.fresh_tokenizer:
+        tok = BPETokenizer.load(tok_path); print(f"tokenizer loaded (kept for checkpoint compatibility): vocab={tok.vocab_size}")
     else:
+        if tok_path.exists():
+            print("WARNING --fresh-tokenizer: retraining tokenizer; existing checkpoints "
+                  "with the old vocab will be incompatible and cannot resume.")
         t0 = time.time(); tok = BPETokenizer.train(text, args.vocab_size)
         tok.save(tok_path)
         print(f"tokenizer trained in {time.time()-t0:.1f}s: vocab={tok.vocab_size} -> {tok_path}")
@@ -310,6 +326,8 @@ def main():
     start_step = 0
     tokens_processed = 0
     elapsed_before = 0.0
+    best_val_loss = float("inf")
+    evals_since_best = 0
     if latest.exists() and not args.fresh:
         ck = torch.load(latest, map_location=device, weights_only=False)
         if ck["config"] != cfg:
@@ -320,7 +338,9 @@ def main():
             start_step = ck["step"]
             tokens_processed = ck.get("tokens_processed", 0)
             elapsed_before = ck.get("elapsed_sec", 0.0)
-            print(f"resumed from {latest} at step {start_step} tokens_processed={tokens_processed:,} elapsed_sec={elapsed_before:.1f}")
+            if ck.get("best_val_loss") is not None:
+                best_val_loss = float(ck["best_val_loss"])
+            print(f"resumed from {latest} at step {start_step} tokens_processed={tokens_processed:,} elapsed_sec={elapsed_before:.1f} best_val_loss={best_val_loss}")
 
     total = start_step + args.steps
     def lr_at(step):
@@ -339,6 +359,8 @@ def main():
     def elapsed_total():
         return elapsed_before + (time.time() - run_start)
     model.train()
+    final_step = start_step
+    last_saved_step = -1
     for step in range(start_step, total):
         for g in opt.param_groups: g["lr"] = lr_at(step)
         opt.zero_grad(set_to_none=True)
@@ -355,37 +377,87 @@ def main():
         scaler.step(opt); scaler.update()
         tokens_processed += args.batch_size * args.accum * args.context
         done = step + 1
-        if done % 10 == 0 or done == total:
+        final_step = done
+        is_eval = (done % args.eval_every == 0 or done == total)
+        vl = None
+        if is_eval:
+            vl = eval_loss(model, val_data, args.batch_size, args.context, device)
+            is_best = vl < best_val_loss - args.early_stop_min_delta
+            if is_best:
+                best_val_loss = vl
+                evals_since_best = 0
+            else:
+                evals_since_best += 1
+            rec = {"step": done, "train_loss": round(accum_loss, 6),
+                   "val_loss": round(vl, 6),
+                   "best_val_loss": round(best_val_loss, 6),
+                   "is_best": bool(is_best),
+                   "evals_since_best": evals_since_best,
+                   "tokens_processed": tokens_processed,
+                   "gpu_memory_mb": gpu_memory_mb(device),
+                   "elapsed_sec": round(elapsed_total(), 1),
+                   "lr": lr_at(step),
+                   "time": datetime.now(timezone.utc).isoformat()}
+            with open(metrics_path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec) + "\n")
+            # Fixed eval samples at every eval, saved per step.
+            samples = fixed_eval_samples(model, tok, device)
+            (ckpt_dir / f"eval_samples_step_{done}.json").write_text(
+                json.dumps({"step": done, "val_loss": vl,
+                            "best_val_loss": best_val_loss,
+                            "samples": samples}, indent=2), encoding="utf-8")
+            (ckpt_dir / f"eval_samples_step_{done}.txt").write_text(
+                "\n\n".join(f"PROMPT: {x['prompt']}\nGENERATED: {x['generated']}"
+                            for x in samples), encoding="utf-8")
+            model.train()
+            if is_best:
+                kw = dict(scheduler=scheduler_state(done),
+                          tokens_processed=tokens_processed,
+                          elapsed_sec=elapsed_total(),
+                          vocab_size=tok.vocab_size, param_total=pc,
+                          best_val_loss=best_val_loss)
+                save_checkpoint(ckpt_dir / "best.pt", model, opt, done, cfg,
+                                tok_path, scaler, **kw)
+                print(f"new best val_loss={best_val_loss:.4f}: saved {ckpt_dir / 'best.pt'} (step {done})", flush=True)
+        if done % 10 == 0 or done == total or is_eval:
             msg = f"step {done}/{total} train_loss={accum_loss:.4f} lr={lr_at(step):.2e}"
-            if done % args.eval_every == 0 or done == total:
-                vl = eval_loss(model, val_data, args.batch_size, args.context, device)
-                msg += f" val_loss={vl:.4f}"
-                rec = {"step": done, "train_loss": round(accum_loss, 6),
-                       "val_loss": round(vl, 6),
-                       "tokens_processed": tokens_processed,
-                       "gpu_memory_mb": gpu_memory_mb(device),
-                       "elapsed_sec": round(elapsed_total(), 1),
-                       "lr": lr_at(step),
-                       "time": datetime.now(timezone.utc).isoformat()}
-                with open(metrics_path, "a", encoding="utf-8") as fh:
-                    fh.write(json.dumps(rec) + "\n")
-                msg += f" tokens={tokens_processed:,} gpu_mem_mb={rec['gpu_memory_mb']} elapsed={rec['elapsed_sec']}s"
+            if vl is not None:
+                msg += (f" val_loss={vl:.4f} best_val_loss={best_val_loss:.4f} "
+                        f"tokens={tokens_processed:,} gpu_mem_mb={gpu_memory_mb(device)} "
+                        f"elapsed={elapsed_total():.1f}s")
             print(msg, flush=True)
         if done % args.save_every == 0 or done == total:
             kw = dict(scheduler=scheduler_state(done),
                       tokens_processed=tokens_processed,
                       elapsed_sec=elapsed_total(),
-                      vocab_size=tok.vocab_size, param_total=pc)
+                      vocab_size=tok.vocab_size, param_total=pc,
+                      best_val_loss=(None if best_val_loss == float("inf") else best_val_loss))
             save_checkpoint(latest, model, opt, done, cfg, tok_path, scaler, **kw)
             save_checkpoint(ckpt_dir / f"step_{done}.pt", model, opt, done, cfg, tok_path, scaler, **kw)
+            last_saved_step = done
             print(f"checkpoint saved: {latest} (step {done})")
+        if (args.early_stop_patience > 0 and is_eval
+                and evals_since_best >= args.early_stop_patience):
+            print(f"early stopping: no val_loss improvement for "
+                  f"{evals_since_best} evals (best_val_loss={best_val_loss:.4f})")
+            break
 
+    total = final_step
+    if last_saved_step != total and total > start_step:
+        kw = dict(scheduler=scheduler_state(total),
+                  tokens_processed=tokens_processed,
+                  elapsed_sec=elapsed_total(),
+                  vocab_size=tok.vocab_size, param_total=pc,
+                  best_val_loss=(None if best_val_loss == float("inf") else best_val_loss))
+        save_checkpoint(latest, model, opt, total, cfg, tok_path, scaler, **kw)
+        save_checkpoint(ckpt_dir / f"step_{total}.pt", model, opt, total, cfg, tok_path, scaler, **kw)
+        print(f"final checkpoint saved: {latest} (step {total})")
     # Fixed evaluation set: same prompts every session, saved + printed.
     # Judge English from these samples, never from loss reduction alone.
     samples = fixed_eval_samples(model, tok, device)
     eval_json = ckpt_dir / f"eval_samples_step_{total}.json"
     eval_txt = ckpt_dir / f"eval_samples_step_{total}.txt"
-    eval_json.write_text(json.dumps({"step": total, "samples": samples}, indent=2), encoding="utf-8")
+    eval_json.write_text(json.dumps({"step": total, "best_val_loss": best_val_loss, "samples": samples}, indent=2), encoding="utf-8")
     eval_txt.write_text("\n\n".join(
         f"PROMPT: {x['prompt']}\nGENERATED: {x['generated']}" for x in samples), encoding="utf-8")
     print("\n--- fixed evaluation samples (judge English from these, not loss alone) ---")
@@ -393,7 +465,7 @@ def main():
         print(f"\nPROMPT: {x['prompt']}\nGENERATED: {x['generated']}")
     print(f"\neval samples saved: {eval_txt} and {eval_json}")
     print(f"metrics log: {metrics_path}")
-    print(f"done. final step={total}, tokens_processed={tokens_processed:,}, "
+    print(f"done. final step={total}, best_val_loss={best_val_loss:.4f}, best_checkpoint={ckpt_dir / 'best.pt'}, tokens_processed={tokens_processed:,}, "
           f"elapsed_sec={elapsed_total():.1f}, gpu_memory_mb={gpu_memory_mb(device)}, checkpoint={latest}")
 
 if __name__ == "__main__":
