@@ -56,3 +56,29 @@ automatically (delete `tokenizer.json` in the checkpoint folder or use
 - `train.py` — tokenizer + model + trainer (single file, no other deps)
 - `data/*.txt` — training text (7 categories)
 - `requirements.txt` — PyTorch (preinstalled on Colab)
+
+## Checkpoint, metrics and evaluation guarantees
+
+- Parameter count is calculated from the built model, printed, and for
+  full-size configs asserted within the ~100M target range (80M–120M;
+  default config is 98,032,128 parameters).
+- Checkpoints (`latest.pt` + `step_N.pt`, saved every `--save-every`
+  steps and at the end of a run) contain: model weights, optimizer
+  state, scheduler state (warmup+cosine, base LR, warmup, planned total,
+  step, current LR), GradScaler state, tokenizer copy (`tokenizer.json`
+  beside the checkpoint) + vocab size, full config, training step,
+  tokens processed, elapsed training time, parameter count and save
+  timestamp. Point `--checkpoint-dir` at Google Drive
+  (`/content/drive/MyDrive/foundation-004-checkpoints`, the Colab
+  default when Drive is mounted) so progress survives disconnects;
+  rerunning the same command resumes exactly from `latest.pt`.
+- Validation data is the final 10% of tokens, completely separate and
+  never sampled for training batches; it is used only for val loss.
+- Fixed evaluation prompts (same every session) are generated after each
+  training run, printed, and saved as `eval_samples_step_N.txt` and
+  `eval_samples_step_N.json` in the checkpoint folder.
+- `metrics.jsonl` in the checkpoint folder records at every evaluation:
+  step, train loss, validation loss, tokens processed, GPU memory MB
+  (`torch.cuda.max_memory_allocated`, 0 on CPU), elapsed seconds, LR.
+- Fluent English is never claimed from loss reduction alone — judge the
+  fixed-prompt samples.
