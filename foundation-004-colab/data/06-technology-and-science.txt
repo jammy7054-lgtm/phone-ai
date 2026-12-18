@@ -1,0 +1,157 @@
+A computer follows instructions that are stored as numbers in its memory.
+The processor reads an instruction, works out what it means, and then carries it out.
+This cycle repeats billions of times each second in a modern phone or laptop.
+Memory holds the data that the processor needs right now.
+Storage keeps files safe even when the power is turned off.
+A program is a set of instructions written to solve a particular problem.
+Programmers break large problems into smaller steps that are easier to test.
+A variable is a named place where a program keeps a value.
+A loop repeats a block of steps until a condition changes.
+A function groups steps together so they can be reused many times.
+Bugs are mistakes in code that cause wrong or unexpected behaviour.
+Testing helps programmers find bugs before users run into them.
+An operating system manages hardware, files, and running programs.
+It decides which program gets time on the processor next.
+It also controls access to the screen, keyboard, and network.
+
+The internet is a network of networks that share common rules for communication.
+Data travels across the internet in small pieces called packets.
+Each packet carries the address of its destination and part of a message.
+Routers read those addresses and pass packets along the best available path.
+Packets from one message may take different routes to reach the same place.
+At the destination, the packets are put back in the correct order.
+A web browser asks a server for a page and then displays what it receives.
+The address of a page tells the browser where to send the request.
+Encryption scrambles data so that only the intended reader can understand it.
+A password should be long, unique, and hard for other people to guess.
+Two-step verification adds a second check when someone signs in.
+Software updates often fix security holes as well as ordinary bugs.
+Backups protect important files from loss, theft, and hardware failure.
+A strong backup plan keeps copies in more than one place.
+
+Artificial intelligence is software that performs tasks that usually need human judgement.
+Machine learning is one way to build such software from examples.
+Instead of writing every rule by hand, programmers provide data for the system to study.
+The system adjusts its internal numbers to reduce its errors on that data.
+Training is the process of making those adjustments over many examples.
+After training, the model can make predictions about new examples it has not seen.
+A language model learns patterns in text and predicts likely next words.
+It does not understand the world in the same way a person does.
+Its answers can sound confident even when they are wrong.
+Good training data matters because a model learns the patterns it is shown.
+Biased data can lead to biased or unfair predictions.
+People should check important outputs against reliable sources.
+Small models can run on a phone without sending data to a server.
+Running locally can be faster and can protect private information.
+Larger models usually need more memory, more energy, and more time.
+
+Mathematics gives us precise ways to describe patterns and relationships.
+Addition combines quantities, while subtraction finds the difference between them.
+Multiplication is a fast way to add the same number many times.
+Division splits a quantity into equal parts or finds how many fit inside.
+Fractions describe parts of a whole, such as one half or three quarters.
+Decimals are another way to write fractions using place value.
+Percentages compare a part with a whole that is treated as one hundred.
+Algebra uses letters to stand for numbers that are unknown or can change.
+An equation says that two expressions have the same value.
+Solving an equation means finding the values that make it true.
+Geometry studies shapes, sizes, angles, and positions in space.
+The angles inside a triangle always add up to one hundred and eighty degrees.
+A circle is the set of points that are the same distance from a centre.
+Probability measures how likely an event is to happen.
+A fair coin has a probability of one half for heads and one half for tails.
+
+Statistics helps people make sense of large amounts of data.
+An average summarises a set of numbers with a single typical value.
+The median is the middle value when numbers are placed in order.
+The range shows the spread from the smallest value to the largest.
+A graph can reveal a pattern that is hard to see in a table of numbers.
+Correlation means that two things tend to change together.
+Correlation alone does not prove that one thing causes the other.
+A careful experiment changes one factor and keeps the others steady.
+Repeating an experiment makes its result more trustworthy.
+Scientists share their methods so that others can check their work.
+A hypothesis is a testable explanation for an observation.
+Evidence can support a hypothesis, weaken it, or rule it out.
+Science advances when explanations are tested against the real world.
+No single study should be treated as the final word on a complex question.
+
+Everyday technology often hides complicated ideas behind simple controls.
+A touchscreen senses where a finger touches and reports that position.
+A camera sensor turns light into electrical signals.
+Software then turns those signals into a picture you can view and share.
+A battery stores energy in chemical form and releases it as electricity.
+Charging a battery reverses the chemical change that happens during use.
+Heat is a sign that some energy is being wasted instead of doing useful work.
+A refrigerator moves heat from inside its cabinet to the room outside.
+A microwave oven heats food by making water molecules vibrate faster.
+A washing machine uses water, detergent, and movement to lift dirt from cloth.
+An electric motor turns electrical energy into movement.
+A generator does the opposite and turns movement into electrical energy.
+Solar panels turn light directly into electricity.
+Wind turbines use moving air to spin a generator.
+Efficient devices do the same job while using less energy.
+
+Light travels very fast, but it still takes time to cross large distances.
+Sunlight takes about eight minutes to reach the Earth.
+Sound travels much more slowly and needs a material to move through.
+Sound cannot travel through the empty space between planets.
+The Earth spins on its axis once in about twenty-four hours.
+That spin is why we experience day and night.
+The Earth also travels around the Sun once each year.
+The tilt of the axis is the main reason for the seasons.
+The Moon shines because its surface reflects sunlight.
+The changing shape of the Moon is caused by the angle of that sunlight.
+Gravity pulls objects with mass toward one another.
+On Earth, gravity pulls objects down toward the centre of the planet.
+The Moon stays in orbit because gravity keeps bending its path.
+Tides rise and fall mainly because of the Moon's gravity.
+Stars are huge balls of hot gas that produce their own light.
+
+Water is made of two hydrogen atoms joined to one oxygen atom.
+Atoms are the tiny building blocks that make up ordinary matter.
+The centre of an atom contains protons and usually neutrons.
+Electrons move around the centre and take part in chemical reactions.
+Elements differ from one another by the number of protons in their atoms.
+A chemical reaction rearranges atoms to form new substances.
+Burning is a reaction between a fuel and oxygen that releases heat.
+Plants use sunlight, water, and carbon dioxide to make sugars.
+That process, called photosynthesis, also releases oxygen into the air.
+Animals get energy by breaking down food that came from plants or other animals.
+Microbes are living things that are too small to see without a microscope.
+Some microbes cause disease, while many others are helpful or harmless.
+Antibiotics can kill bacteria, but they do not work against viruses.
+Vaccines train the immune system to recognise a threat before it causes illness.
+Washing hands with soap removes many germs from the skin.
+
+Weather describes the state of the air over a short period of time.
+Climate describes the usual pattern of weather over many years.
+Warm air can hold more water vapour than cold air can.
+Clouds form when water vapour cools and condenses into tiny droplets.
+Rain falls when those droplets grow heavy enough to drop.
+Wind is air moving from an area of high pressure to an area of low pressure.
+Forecasts use measurements and computer models to predict coming weather.
+Small errors in measurements can grow, so long-range forecasts are less certain.
+Rivers shape the land by carrying soil and stones downstream.
+Earthquakes happen when rock underground suddenly slips along a crack.
+Volcanoes form where molten rock from below the surface reaches the top.
+Fossils preserve traces of living things from the distant past.
+Studying fossils helps scientists understand how life has changed over time.
+Healthy soil contains minerals, water, air, and decaying plant material.
+Trees protect soil, store carbon, and provide homes for many species.
+
+Good design makes technology easier and safer for people to use.
+Clear labels help users understand what a button will do.
+Consistent layout means people do not have to relearn every screen.
+Accessibility means designing for people with different abilities and needs.
+Large text, strong contrast, and voice control can all help.
+Privacy means people keep control over information about themselves.
+Collecting less data reduces the harm if that data is ever leaked.
+Security and convenience often pull in opposite directions.
+The best systems make the safe choice the easy choice.
+Repairing a device can save money and reduce waste.
+Standard parts and clear manuals make repair much easier.
+Recycling recovers useful materials from old products.
+Choosing durable products usually beats replacing cheap ones often.
+Technology works best when it serves a clear human purpose.
+The goal is not more features, but tools that people can trust and understand.
