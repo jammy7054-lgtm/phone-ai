@@ -1,1 +1,600 @@
-<!-- Paste HTML code here -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Language Model 003</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:18px;background:#10131b;color:#edf0f7;font-family:Arial,sans-serif}
+main{max-width:760px;margin:auto}
+h1{font-size:25px;margin-bottom:5px}
+.subtitle{color:#9ca8bb;font-size:14px;line-height:1.5}
+.card{background:#1a2030;border:1px solid #30394d;border-radius:14px;padding:16px;margin:16px 0}
+h2{font-size:17px;margin:0 0 12px}
+label{display:block;font-size:13px;color:#b9c3d4;margin:12px 0 6px}
+textarea,input{width:100%;background:#101622;color:#fff;border:1px solid #3b465d;border-radius:9px;padding:12px;font:14px Arial}
+textarea{min-height:145px;resize:vertical;line-height:1.5}
+input{margin-bottom:8px}
+button{border:0;border-radius:9px;padding:12px 15px;background:#6c7cff;color:white;font-weight:bold;margin:5px 4px 5px 0}
+button.secondary{background:#303b50}
+button:disabled{opacity:.5}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.stat{background:#111825;border-radius:9px;padding:10px 5px;text-align:center}
+.stat strong{display:block;font-size:19px;margin-bottom:5px}
+.stat span{font-size:11px;color:#9ca8bb}
+#status{color:#aebaff;font-size:13px;line-height:1.5;white-space:pre-wrap}
+#output{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;min-height:80px;color:#dce4ff}
+.small{font-size:12px;color:#929eb2;line-height:1.5}
+.progress{height:8px;background:#30394d;border-radius:20px;overflow:hidden;margin:12px 0}
+#bar{height:100%;width:0%;background:#8290ff;transition:width .15s}
+</style>
+</head>
+<body>
+<main>
+<h1>Language Model 003</h1>
+<div class="subtitle">A tiny character-level Transformer with causal self-attention, trained from random weights.</div>
+
+<section class="card">
+<h2>1. Training data</h2>
+<label for="corpus">Paste text for the model to learn from</label>
+<textarea id="corpus">Artificial intelligence is a field of computer science.
+A computer program follows instructions to perform tasks.
+Machine learning allows computers to learn patterns from data.
+Neural networks contain connected mathematical operations.
+Language models learn patterns in sequences of characters and words.
+Nigeria is a country in West Africa.
+Lagos is a large and busy city in Nigeria.
+Technology can help people solve problems and build useful products.
+Programming is the process of writing instructions for computers.
+The future of technology depends on creativity, research and learning.</textarea>
+<div class="small">For the first test, use a few paragraphs. More varied text gives the model more patterns to learn.</div>
+</section>
+
+<section class="card">
+<h2>2. Model configuration</h2>
+<div class="stats">
+<div class="stat"><strong id="chars">0</strong><span>Characters</span></div>
+<div class="stat"><strong id="vocab">0</strong><span>Vocabulary</span></div>
+<div class="stat"><strong id="epoch">0</strong><span>Epoch</span></div>
+<div class="stat"><strong id="loss">—</strong><span>Loss</span></div>
+</div>
+<p class="small">Architecture: 12-character context · 16-dimensional embeddings · 1 causal attention head · 32-neuron feed-forward layer · next-character prediction.</p>
+<button id="trainBtn" onclick="trainModel()">Train from scratch</button>
+<button class="secondary" onclick="resetModel()">Reset model</button>
+<div class="progress"><div id="bar"></div></div>
+<div id="status">Model has not been trained yet.</div>
+</section>
+
+<section class="card">
+<h2>3. Generate text</h2>
+<label for="prompt">Starting text (optional)</label>
+<input id="prompt" placeholder="Example: Artificial intelligence">
+<button onclick="generateText()">Generate text</button>
+<div id="output"></div>
+</section>
+
+<section class="card">
+<h2>4. Save your model</h2>
+<button onclick="saveModel()">Save model</button>
+<button class="secondary" onclick="loadModel()">Load saved model</button>
+<div id="saveStatus" class="small">Your trained weights are not saved automatically. Save them before closing or refreshing the page.</div>
+</section>
+
+</main>
+
+<script>
+"use strict";
+
+const T = 12;
+const D = 16;
+const H = 32;
+const EPOCHS = 8;
+const LEARNING_RATE = 0.025;
+const STORAGE_KEY = "language003_transformer_model";
+
+let model = null;
+let vocabulary = [];
+let charToId = {};
+let training = false;
+let currentEpoch = 0;
+let currentLoss = null;
+let trainingText = "";
+
+function rand(scale){
+  return (Math.random()*2-1)*scale;
+}
+
+function makeMatrix(rows,cols,scale){
+  const a = new Float32Array(rows*cols);
+  for(let i=0;i<a.length;i++) a[i]=rand(scale);
+  return a;
+}
+
+function createModel(vocabSize){
+  return {
+    E:makeMatrix(vocabSize,D,0.12),
+    P:makeMatrix(T,D,0.08),
+    Wq:makeMatrix(D,D,0.12),
+    Wk:makeMatrix(D,D,0.12),
+    Wv:makeMatrix(D,D,0.12),
+    Wo:makeMatrix(D,D,0.12),
+    W1:makeMatrix(D,H,0.12),
+    b1:new Float32Array(H),
+    W2:makeMatrix(H,D,0.12),
+    b2:new Float32Array(D),
+    Wout:makeMatrix(D,vocabSize,0.12),
+    bout:new Float32Array(vocabSize)
+  };
+}
+
+function softmax(values){
+  let max=-Infinity;
+  for(const v of values) if(v>max) max=v;
+  const out=new Float32Array(values.length);
+  let sum=0;
+  for(let i=0;i<values.length;i++){
+    out[i]=Math.exp(Math.max(-40,values[i]-max));
+    sum+=out[i];
+  }
+  for(let i=0;i<out.length;i++) out[i]/=sum;
+  return out;
+}
+
+function forward(ids){
+  const V=vocabulary.length;
+  const X=new Float32Array(T*D);
+  const q=new Float32Array(D);
+  const K=new Float32Array(T*D);
+  const Val=new Float32Array(T*D);
+  const scores=new Float32Array(T);
+  const attn=new Float32Array(T);
+  const att=new Float32Array(D);
+  const h=new Float32Array(D);
+  const ff=new Float32Array(H);
+  const z=new Float32Array(D);
+  const logits=new Float32Array(V);
+
+  // Token embeddings plus positional embeddings.
+  for(let t=0;t<T;t++){
+    const token=ids[t];
+    for(let d=0;d<D;d++){
+      X[t*D+d]=model.E[token*D+d]+model.P[t*D+d];
+    }
+  }
+
+  // Query is taken from the final context position.
+  for(let j=0;j<D;j++){
+    let sum=0;
+    for(let i=0;i<D;i++) sum+=X[(T-1)*D+i]*model.Wq[i*D+j];
+    q[j]=sum;
+  }
+
+  // Keys and values for each position.
+  for(let t=0;t<T;t++){
+    for(let j=0;j<D;j++){
+      let ks=0,vs=0;
+      for(let i=0;i<D;i++){
+        ks+=X[t*D+i]*model.Wk[i*D+j];
+        vs+=X[t*D+i]*model.Wv[i*D+j];
+      }
+      K[t*D+j]=ks;
+      Val[t*D+j]=vs;
+    }
+  }
+
+  // Causal self-attention: the final position can attend to
+  // every position in its preceding context.
+  const scale=1/Math.sqrt(D);
+  for(let t=0;t<T;t++){
+    let s=0;
+    for(let j=0;j<D;j++) s+=q[j]*K[t*D+j];
+    scores[t]=s*scale;
+  }
+
+  const a=softmax(scores);
+  attn.set(a);
+
+  for(let j=0;j<D;j++){
+    for(let t=0;t<T;t++) att[j]+=attn[t]*Val[t*D+j];
+    h[j]=X[(T-1)*D+j];
+    for(let i=0;i<D;i++) h[j]+=att[i]*model.Wo[i*D+j];
+  }
+
+  // Feed-forward layer with tanh activation and residual connection.
+  for(let j=0;j<H;j++){
+    let s=model.b1[j];
+    for(let i=0;i<D;i++) s+=h[i]*model.W1[i*H+j];
+    ff[j]=Math.tanh(s);
+  }
+
+  for(let j=0;j<D;j++){
+    let s=model.b2[j];
+    for(let i=0;i<D;i++) s+=h[i]*model.W2[i*D+j];
+    z[j]=h[j]+s;
+  }
+
+  // Next-character prediction.
+  for(let j=0;j<V;j++){
+    let s=model.bout[j];
+    for(let i=0;i<D;i++) s+=z[i]*model.Wout[i*V+j];
+    logits[j]=s;
+  }
+
+  return {X,q,K,Val,attn,att,h,ff,z,probs:softmax(logits)};
+}
+
+const PARAMS=["E","P","Wq","Wk","Wv","Wo","W1","b1","W2","b2","Wout","bout"];
+
+function makeGradients(){
+  const g={};
+  for(const key of PARAMS) g[key]=new Float32Array(model[key].length);
+  return g;
+}
+
+function trainOne(ids,target,g){
+  const c=forward(ids);
+  const V=vocabulary.length;
+  const dlogits=new Float32Array(V);
+  let loss=0;
+
+  const p=Math.max(1e-9,c.probs[target]);
+  loss=-Math.log(p);
+
+  for(let j=0;j<V;j++) dlogits[j]=c.probs[j];
+  dlogits[target]-=1;
+
+  // Output projection.
+  const dz=new Float32Array(D);
+  for(let i=0;i<D;i++){
+    for(let j=0;j<V;j++){
+      g.Wout[i*V+j]+=c.z[i]*dlogits[j];
+      dz[i]+=model.Wout[i*V+j]*dlogits[j];
+    }
+  }
+  for(let j=0;j<V;j++) g.bout[j]+=dlogits[j];
+
+  // Feed-forward layer and residual connection.
+  const dh=new Float32Array(D);
+  const dff=new Float32Array(H);
+  for(let i=0;i<D;i++) dh[i]=dz[i];
+
+  for(let i=0;i<D;i++){
+    for(let j=0;j<D;j++){
+      dh[i]+=model.W2[j*D+i]*dz[j];
+      g.W2[i*D+j]+=c.ff[i]*dz[j];
+    }
+    g.b2[i]+=dz[i];
+  }
+
+  for(let i=0;i<H;i++){
+    dff[i]=0;
+    for(let j=0;j<D;j++) dff[i]+=model.W1[j*H+i]*dh[j];
+    dff[i]*=(1-c.ff[i]*c.ff[i]);
+    g.b1[i]+=dff[i];
+  }
+
+  const dh2=new Float32Array(D);
+  for(let i=0;i<D;i++){
+    for(let j=0;j<H;j++){
+      g.W1[i*H+j]+=c.h[i]*dff[j];
+      dh2[i]+=model.W1[i*H+j]*dff[j];
+    }
+  }
+  for(let i=0;i<D;i++) dh[i]+=dh2[i];
+
+  // Output projection of attention plus residual.
+  const datt=new Float32Array(D);
+  for(let i=0;i<D;i++){
+    for(let j=0;j<D;j++){
+      g.Wo[i*D+j]+=c.att[i]*dh[j];
+      datt[i]+=model.Wo[i*D+j]*dh[j];
+    }
+  }
+
+  // Backpropagate through attention weights.
+  const da=new Float32Array(T);
+  let weighted=0;
+  for(let t=0;t<T;t++){
+    for(let j=0;j<D;j++) da[t]+=datt[j]*c.Val[t*D+j];
+    weighted+=da[t]*c.attn[t];
+  }
+
+  const dq=new Float32Array(D);
+  const dX=new Float32Array(T*D);
+  const scale=1/Math.sqrt(D);
+
+  for(let t=0;t<T;t++){
+    const ds=c.attn[t]*(da[t]-weighted);
+    const dK=new Float32Array(D);
+    const dVal=new Float32Array(D);
+
+    for(let j=0;j<D;j++){
+      dq[j]+=ds*c.K[t*D+j]*scale;
+      dK[j]=ds*c.q[j]*scale;
+      dVal[j]=c.attn[t]*datt[j];
+    }
+
+    for(let i=0;i<D;i++){
+      for(let j=0;j<D;j++){
+        g.Wk[i*D+j]+=c.X[t*D+i]*dK[j];
+        g.Wv[i*D+j]+=c.X[t*D+i]*dVal[j];
+        dX[t*D+i]+=model.Wk[i*D+j]*dK[j]+model.Wv[i*D+j]*dVal[j];
+      }
+    }
+  }
+
+  // Query projection.
+  for(let i=0;i<D;i++){
+    for(let j=0;j<D;j++){
+      g.Wq[i*D+j]+=c.X[(T-1)*D+i]*dq[j];
+      dX[(T-1)*D+i]+=model.Wq[i*D+j]*dq[j];
+    }
+  }
+
+  // The residual path also carries the gradient to the last input.
+  for(let i=0;i<D;i++) dX[(T-1)*D+i]+=dh[i];
+
+  // Token and positional embedding gradients.
+  for(let t=0;t<T;t++){
+    const token=ids[t];
+    for(let j=0;j<D;j++){
+      g.E[token*D+j]+=dX[t*D+j];
+      g.P[t*D+j]+=dX[t*D+j];
+    }
+  }
+
+  return loss;
+}
+
+function applyGradients(g,rate){
+  for(const key of PARAMS){
+    const p=model[key], grad=g[key];
+    for(let i=0;i<p.length;i++){
+      p[i]-=rate*grad[i];
+      // Keep occasional numerical instability from growing unchecked.
+      if(!Number.isFinite(p[i])) p[i]=0;
+    }
+  }
+}
+
+function buildVocabulary(text){
+  vocabulary=Array.from(new Set(text));
+  charToId={};
+  vocabulary.forEach((ch,i)=>charToId[ch]=i);
+}
+
+function getContext(text,index){
+  const ids=new Int32Array(T);
+  const first=charToId[text[0]] ?? 0;
+  for(let t=0;t<T;t++){
+    const pos=index-T+t;
+    ids[t]=charToId[text[Math.max(0,pos)]] ?? first;
+  }
+  return ids;
+}
+
+function updateStats(){
+  document.getElementById("chars").textContent=trainingText.length;
+  document.getElementById("vocab").textContent=vocabulary.length;
+  document.getElementById("epoch").textContent=currentEpoch;
+  document.getElementById("loss").textContent=
+    currentLoss===null?"—":currentLoss.toFixed(4);
+}
+
+function resetModel(){
+  if(training) return;
+  model=null;
+  vocabulary=[];
+  charToId={};
+  currentEpoch=0;
+  currentLoss=null;
+  trainingText="";
+  document.getElementById("bar").style.width="0%";
+  document.getElementById("output").textContent="";
+  document.getElementById("status").textContent="Model reset. Train again to create new random weights.";
+  updateStats();
+}
+
+async function trainModel(){
+  if(training) return;
+
+  const text=document.getElementById("corpus").value;
+  if(text.length<40){
+    alert("Please enter at least 40 characters of training text.");
+    return;
+  }
+  if(text.length>5000){
+    alert("For this phone experiment, please keep the training text to 5,000 characters or fewer.");
+    return;
+  }
+
+  training=true;
+  document.getElementById("trainBtn").disabled=true;
+  document.getElementById("status").textContent="Creating a new model with random weights...";
+  document.getElementById("output").textContent="";
+
+  trainingText=text;
+  buildVocabulary(text);
+  model=createModel(vocabulary.length);
+  currentEpoch=0;
+  currentLoss=null;
+  updateStats();
+
+  const samples=[];
+  for(let i=1;i<text.length;i++){
+    samples.push(i);
+  }
+
+  try{
+    for(let epoch=0;epoch<EPOCHS;epoch++){
+      let totalLoss=0;
+      const g=makeGradients();
+
+      for(let n=0;n<samples.length;n++){
+        const i=samples[n];
+        const ids=getContext(text,i);
+        const target=charToId[text[i]];
+
+        for(const key of PARAMS) g[key].fill(0);
+        totalLoss+=trainOne(ids,target,g);
+        applyGradients(g,LEARNING_RATE);
+
+        if(n%100===0){
+          document.getElementById("status").textContent=
+            "Training epoch "+(epoch+1)+" of "+EPOCHS+
+            "\nExamples processed: "+n+" / "+samples.length+
+            "\nLearning next-character patterns...";
+          await new Promise(resolve=>setTimeout(resolve,0));
+        }
+      }
+
+      currentEpoch=epoch+1;
+      currentLoss=totalLoss/samples.length;
+      document.getElementById("bar").style.width=
+        (currentEpoch/EPOCHS*100)+"%";
+      updateStats();
+      document.getElementById("status").textContent=
+        "Training in progress...\nCompleted epoch "+currentEpoch+
+        " of "+EPOCHS+"\nAverage loss: "+currentLoss.toFixed(4);
+
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
+
+    document.getElementById("status").textContent=
+      "Training complete. The model started with random weights and learned from your text.";
+  }catch(error){
+    document.getElementById("status").textContent="Training error: "+error.message;
+  }finally{
+    training=false;
+    document.getElementById("trainBtn").disabled=false;
+  }
+}
+
+function generateText(){
+  if(!model){
+    alert("Train a model or load a saved model first.");
+    return;
+  }
+
+  const prompt=document.getElementById("prompt").value;
+  let result=prompt || trainingText.slice(0,T);
+  let context=result;
+
+  for(let step=0;step<300;step++){
+    const ids=new Int32Array(T);
+    const first=charToId[context[0]] ?? 0;
+    for(let t=0;t<T;t++){
+      const pos=context.length-T+t;
+      const ch=context[Math.max(0,pos)];
+      ids[t]=charToId[ch] ?? first;
+    }
+
+    const probs=forward(ids).probs;
+    const temperature=0.8;
+    const adjusted=new Float32Array(probs.length);
+    let sum=0;
+
+    for(let i=0;i<probs.length;i++){
+      adjusted[i]=Math.pow(Math.max(probs[i],1e-12),1/temperature);
+      sum+=adjusted[i];
+    }
+
+    let r=Math.random()*sum;
+    let chosen=0;
+    for(let i=0;i<adjusted.length;i++){
+      r-=adjusted[i];
+      if(r<=0){chosen=i;break;}
+    }
+
+    const next=vocabulary[chosen];
+    result+=next;
+    context+=next;
+  }
+
+  document.getElementById("output").textContent=result;
+}
+
+function saveModel(){
+  if(!model){
+    alert("There is no trained model to save yet.");
+    return;
+  }
+
+  try{
+    const data={
+      version:3,
+      config:{T,D,H},
+      vocabulary,
+      trainingText,
+      currentEpoch,
+      currentLoss,
+      weights:{}
+    };
+
+    for(const key of PARAMS){
+      data.weights[key]=Array.from(model[key]);
+    }
+
+    localStorage.setItem(STORAGE_KEY,JSON.stringify(data));
+    document.getElementById("saveStatus").textContent=
+      "Model saved successfully on this device, including its weights and training text.";
+  }catch(error){
+    document.getElementById("saveStatus").textContent=
+      "Could not save model: "+error.message+
+      ". The saved model may be too large for available browser storage.";
+  }
+}
+
+function loadModel(){
+  try{
+    const raw=localStorage.getItem(STORAGE_KEY);
+    if(!raw){
+      alert("No saved Experiment 003 model was found on this device.");
+      return;
+    }
+
+    const data=JSON.parse(raw);
+    if(data.version!==3 || data.config.T!==T ||
+       data.config.D!==D || data.config.H!==H){
+      alert("The saved model has an incompatible configuration.");
+      return;
+    }
+
+    vocabulary=data.vocabulary;
+    charToId={};
+    vocabulary.forEach((ch,i)=>charToId[ch]=i);
+
+    const loaded={};
+    for(const key of PARAMS){
+      const values=data.weights[key];
+      if(!Array.isArray(values)){
+        throw new Error("Missing model weight: "+key);
+      }
+      loaded[key]=new Float32Array(values);
+    }
+
+    model=loaded;
+    trainingText=data.trainingText || "";
+    currentEpoch=data.currentEpoch || 0;
+    currentLoss=data.currentLoss ?? null;
+
+    document.getElementById("corpus").value=trainingText;
+    document.getElementById("bar").style.width=
+      (currentEpoch/EPOCHS*100)+"%";
+    updateStats();
+
+    document.getElementById("status").textContent=
+      "Saved Transformer model loaded. You can generate text without retraining.";
+    document.getElementById("saveStatus").textContent=
+      "Saved model loaded successfully.";
+  }catch(error){
+    document.getElementById("saveStatus").textContent=
+      "Could not load model: "+error.message;
+  }
+}
+
+updateStats();
+</script>
+</body>
+</html>
