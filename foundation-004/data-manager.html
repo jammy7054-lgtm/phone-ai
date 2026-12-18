@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foundation 004 — Data Manager</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:18px;background:#10131b;color:#edf0f7;font-family:-apple-system,Arial,sans-serif}
+main{max-width:760px;margin:auto}h1{font-size:24px}a{color:#8fd8c7}
+.card{background:#1a2030;border:1px solid #30394d;border-radius:14px;padding:16px;margin:16px 0}
+textarea,input,select{width:100%;background:#101622;color:#fff;border:1px solid #3b465d;border-radius:9px;padding:12px;margin:6px 0;font:inherit}
+textarea{min-height:140px}button{border:0;border-radius:9px;padding:12px 15px;background:#64d9c3;color:#071510;font-weight:700;margin:5px 4px 5px 0}
+button.secondary{background:#303b50;color:#fff}.small{font-size:13px;color:#9ca8bb;line-height:1.5}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101622;border-radius:9px;padding:12px;max-height:220px;overflow:auto}
+label{display:block;font-size:14px;margin:8px 0}label input{width:auto}
+</style></head><body><main>
+<h1>Data Manager — Language Foundation 004</h1>
+<p class="small"><a href="./index.html">← Dashboard</a> · <a href="./chat.html">Chat</a></p>
+
+<section class="card"><h2>1. Import dataset</h2>
+<p class="small">Import one or more large .txt files, or paste text. Adding a dataset never deletes existing ones. Exact duplicates (same SHA-256 hash after cleaning) are skipped.</p>
+<input type="file" id="files" accept=".txt,text/plain" multiple>
+<input id="pasteName" placeholder="Name for pasted text (optional)">
+<textarea id="paste" placeholder="…or paste training text here"></textarea>
+<label><input type="checkbox" id="optClean" checked> Clean text (normalize whitespace, trim lines)</label>
+<label><input type="checkbox" id="optDedup" checked> Remove duplicate lines inside dataset</label>
+<label>Validation split % <input type="number" id="valPct" value="10" min="1" max="50"></label>
+<button id="importBtn">Import / Add dataset</button>
+<pre id="importStatus">No import yet.</pre></section>
+
+<section class="card"><h2>2. Stored datasets (IndexedDB)</h2>
+<div id="datasetList" class="small">Loading…</div>
+<pre id="preview">Select “View” on a dataset to preview it.</pre></section>
+
+<section class="card"><h2>3. Train BPE tokenizer</h2>
+<p class="small">Learns subword merges from ALL stored datasets' training split. Saved separately from datasets and checkpoints.</p>
+<label>Target vocabulary size <input type="number" id="vocabSize" value="512" min="64" max="4000"></label>
+<button id="tokBtn">Train + save tokenizer</button>
+<pre id="tokStatus">Checking for a saved tokenizer…</pre>
+<input id="encodeTest" placeholder="Test text to encode, e.g. hello language">
+<button class="secondary" id="encodeBtn">Encode test</button>
+<pre id="encodeOut"></pre></section>
+</main>
+<script src="./tokenizer.js"></script>
+<script src="./storage.js"></script>
+<script>
+let currentTokenizer = null;
+async function refreshDatasets() {
+  const all = await Storage004.getAll('datasets');
+  const el = document.getElementById('datasetList');
+  if (!all.length) { el.textContent = 'No datasets stored yet.'; return all; }
+  el.innerHTML = '';
+  for (const d of all.sort((a,b)=>a.createdAt-b.createdAt)) {
+    const div = document.createElement('div');
+    div.innerHTML = '<b></b><br><span class="small"></span><br>';
+    div.querySelector('b').textContent = d.name;
+    div.querySelector('span').textContent = d.stats.characters.toLocaleString()+' chars · '+d.stats.words.toLocaleString()+' words · '+d.stats.lines+' lines · train '+d.split.trainLines+' / validation '+d.split.validationLines+' lines · added '+new Date(d.createdAt).toLocaleString();
+    const view = document.createElement('button'); view.textContent='View'; view.className='secondary';
+    view.onclick=()=>{ document.getElementById('preview').textContent = d.text.slice(0,4000); };
+    const del = document.createElement('button'); del.textContent='Delete this dataset'; del.className='secondary';
+    del.onclick=async()=>{ if(confirm('Delete only "'+d.name+'"? Other datasets stay.')){ await Storage004.remove('datasets',d.id); refreshDatasets(); } };
+    div.append(view, del); el.appendChild(div);
+  }
+  return all;
+}
+async function addDataset(name, rawText, log) {
+  const clean = document.getElementById('optClean').checked;
+  const dedup = document.getElementById('optDedup').checked;
+  const text = clean ? Text004.cleanText(rawText,{removeDuplicateLines:dedup}) : rawText;
+  if (text.trim().length < 50) { log.push(name+': skipped, under 50 characters after cleaning.'); return; }
+  const hash = await Text004.hashText(text);
+  const existing = await Storage004.getAll('datasets');
+  if (existing.some(d=>d.hash===hash)) { log.push(name+': skipped, exact duplicate of an existing dataset.'); return; }
+  const valPct = Math.min(50,Math.max(1,Number(document.getElementById('valPct').value)||10));
+  const split = Text004.splitText(text, valPct/100, 42);
+  const record = { id:'data-'+Date.now()+'-'+Math.random().toString(36).slice(2,8), name, text, hash,
+    stats: Text004.textStats(text), split, createdAt: Date.now(), updatedAt: Date.now() };
+  await Storage004.put('datasets', record);
+  log.push(name+': saved. '+record.stats.characters.toLocaleString()+' chars, train '+split.trainLines+' lines, validation '+split.validationLines+' lines.');
+}
+document.getElementById('importBtn').onclick = async () => {
+  const log = []; const status = document.getElementById('importStatus');
+  status.textContent = 'Importing…';
+  try {
+    const files = document.getElementById('files').files;
+    for (const f of files) await addDataset(f.name, await f.text(), log);
+    const paste = document.getElementById('paste').value;
+    if (paste.trim()) await addDataset(document.getElementById('pasteName').value || 'Pasted text', paste, log);
+    if (!files.length && !paste.trim()) log.push('Choose a .txt file or paste text first.');
+  } catch(e) { log.push('Error: '+e.message); }
+  status.textContent = log.join('\n'); refreshDatasets();
+};
+document.getElementById('tokBtn').onclick = async () => {
+  const status = document.getElementById('tokStatus');
+  try {
+    const datasets = await Storage004.getAll('datasets');
+    if (!datasets.length) { status.textContent='Import a dataset first.'; return; }
+    status.textContent='Learning BPE merges…';
+    await new Promise(r=>setTimeout(r,30));
+    const trainText = datasets.map(d=>d.split.trainText).join('\n');
+    const tok = new BPETokenizer();
+    const info = tok.train(trainText, Number(document.getElementById('vocabSize').value)||512);
+    await Storage004.put('tokenizer', { id:'current', data: tok.toJSON(), createdAt: Date.now(), updatedAt: Date.now() });
+    currentTokenizer = tok;
+    status.textContent = 'Tokenizer saved. Vocabulary: '+info.vocabSize+' tokens, '+info.merges+' learned merges.\nLongest tokens: '+
+      tok.vocab.slice().sort((a,b)=>b.length-a.length).slice(0,15).map(t=>JSON.stringify(t)).join(', ');
+  } catch(e) { status.textContent='Error: '+e.message; }
+};
+document.getElementById('encodeBtn').onclick = () => {
+  const out = document.getElementById('encodeOut');
+  if (!currentTokenizer) { out.textContent='Train or load a tokenizer first.'; return; }
+  const text = document.getElementById('encodeTest').value;
+  const ids = currentTokenizer.encode(text);
+  out.textContent = 'IDs: '+ids.join(', ')+'\nTokens: '+ids.map(i=>JSON.stringify(currentTokenizer.vocab[i])).join(' ')+
+    '\nRound-trip decode: '+JSON.stringify(currentTokenizer.decode(ids));
+};
+(async () => {
+  await refreshDatasets();
+  const saved = await Storage004.get('tokenizer','current');
+  if (saved) { currentTokenizer = BPETokenizer.fromJSON(saved.data);
+    document.getElementById('tokStatus').textContent='Saved tokenizer loaded: '+currentTokenizer.vocabSize+' tokens, '+currentTokenizer.merges.length+' merges. Retraining it will replace it (datasets/checkpoints untouched).'; }
+  else document.getElementById('tokStatus').textContent='No tokenizer saved yet.';
+})();
+</script></body></html>
