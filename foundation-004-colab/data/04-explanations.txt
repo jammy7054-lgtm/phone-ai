@@ -1,0 +1,174 @@
+Why the sky looks blue
+Sunlight looks white, but it is really a mixture of many colours travelling together.
+When that light enters the air, tiny gas molecules scatter the shorter blue waves much more than the longer red ones.
+Your eyes therefore receive blue light coming from almost every direction overhead.
+Near sunset the light travels through much more air before it reaches you.
+Most of the blue has been scattered away by then, so oranges and reds are what remain.
+The sky is not painted blue, and the air itself is not a blue liquid.
+It is an effect of light, distance, and the way your eyes detect colour.
+
+How a refrigerator keeps food cold
+A refrigerator does not create cold in the way a heater creates heat.
+Instead, it moves heat from inside the box to the room outside it.
+A fluid called a refrigerant evaporates inside the cabinet and absorbs heat as it turns into gas.
+A compressor then squeezes that gas, which makes it hot.
+The hot gas passes through coils at the back, where it releases its heat to the room.
+After cooling and turning back into liquid, the fluid can repeat the cycle.
+That is why the back of a fridge feels warm while the inside stays cold.
+Opening the door often lets warm air in, so the machine must work harder to remove it again.
+
+Why metal feels colder than wood
+A metal spoon and a wooden spoon can sit in the same room at exactly the same temperature.
+The metal still feels colder when you pick it up.
+That happens because metal conducts heat away from your skin much faster than wood does.
+Your nerves sense the rate at which heat leaves your hand, not temperature alone.
+Wood is a poor conductor, so the surface under your fingers warms up quickly.
+Metal keeps pulling heat away, so the cold feeling lasts longer.
+The same effect explains why tile floors feel colder than carpets in winter.
+
+How rain forms
+Water evaporates from oceans, lakes, soil, and leaves whenever it gains enough energy.
+Warm air can hold more invisible water vapour than cold air can.
+When moist air rises, it expands and cools.
+Cooling makes some of the vapour condense onto tiny particles of dust or salt.
+Millions of these microscopic droplets together become a visible cloud.
+Droplets grow by colliding and merging until gravity pulls them down faster than rising air can hold them.
+That falling water is rain, while frozen crystals that never melt on the way down arrive as snow.
+
+Why we see lightning before we hear thunder
+Lightning is a huge electrical discharge between a cloud and the ground or between parts of a cloud.
+It heats the surrounding air so quickly that the air expands with a sharp crack.
+Light travels at about three hundred thousand kilometres per second, so the flash reaches your eyes almost instantly.
+Sound moves far more slowly, at roughly three hundred and forty metres per second in air.
+Because of that gap, the thunder arrives seconds after the flash.
+Counting the seconds between them and dividing by three gives a rough distance in kilometres.
+If the gap keeps shrinking, the storm is moving closer to you.
+
+How plants make their own food
+Most green plants build sugar from sunlight, water, and carbon dioxide from the air.
+The green pigment chlorophyll in leaves captures light energy for this process, called photosynthesis.
+Roots absorb water and minerals from the soil and send them upward through tiny tubes.
+Small pores under the leaves let carbon dioxide in and let oxygen and water vapour out.
+The plant uses the sugar it makes for growth, repair, and storage in roots, fruits, or seeds.
+Animals depend on this process directly or indirectly for almost all their food.
+The oxygen released by plants is a by-product, but it is the oxygen nearly all life breathes.
+
+Why the Moon changes shape
+The Moon does not really change shape during the month.
+It is a sphere, and sunlight always lights the half facing the Sun.
+As the Moon orbits Earth, we see different portions of that lit half.
+When the lit side faces away from us, we see a new moon.
+When the whole lit side faces us, we see a full moon.
+In between, the visible lit part grows and then shrinks, giving crescent and gibbous phases.
+The cycle repeats about every twenty-nine and a half days.
+A lunar eclipse is different, because then Earth's shadow actually falls across the Moon.
+
+Why bread rises
+Bread dough contains yeast, a living fungus that feeds on sugars in flour.
+As yeast feeds, it releases carbon dioxide gas and a little alcohol.
+Stretchy gluten in the dough traps the gas in thousands of small bubbles.
+Those bubbles expand, so the dough slowly puffs up and increases in volume.
+Warmth speeds up the yeast, while cold slows it almost to a stop.
+Too much salt can also slow yeast down, which is why recipes keep the amounts balanced.
+In a hot oven the gas expands further before the crust sets and fixes the final shape.
+The holes in a slice of bread are the spaces where those bubbles used to be.
+
+How vaccines train the immune system
+Your immune system learns to recognise germs by meeting parts of them.
+A vaccine presents a harmless version or fragment of a germ so the body can practise safely.
+Immune cells study that fragment and produce matching antibodies.
+Some cells become memory cells that stay ready for years afterwards.
+If the real germ arrives later, those memory cells respond quickly and in large numbers.
+The infection is often stopped before it can make you seriously ill.
+This is why a second exposure is usually handled faster than the first one.
+Vaccines work by teaching in advance rather than by fighting the disease directly.
+
+Why ice floats on water
+Most substances become denser as they freeze, but water behaves unusually.
+When water freezes, its molecules lock into an open crystal pattern with spaces between them.
+That open pattern takes up more room than the same amount of liquid water.
+Ice is therefore less dense than water, so it floats instead of sinking.
+This matters for lakes, because a floating ice layer insulates the water below.
+Fish and other animals can survive winter under that lid.
+If ice sank, lakes could freeze from the bottom up and kill far more life.
+Water is densest at about four degrees Celsius, just above freezing point.
+
+How the internet moves information
+The internet is a network of networks connected by cables, fibre optics, and wireless links.
+Information is broken into small packets, each labelled with a destination address.
+Routers read those labels and pass each packet toward its destination by the best available route.
+Packets from one message may travel by different paths and arrive out of order.
+Your device reassembles them in the correct sequence before showing you a page or video.
+If a packet is lost, the sender can be asked to send it again.
+This packet system makes the network resilient, because traffic can route around damage or congestion.
+Speed depends on distance, the quality of links, and how busy the route is.
+
+Why exercise makes muscles stronger
+Lifting a weight or running hard creates tiny stresses and small amounts of damage in muscle fibres.
+During rest, the body repairs those fibres and adds a little extra material.
+Over weeks of repeated effort and recovery, the muscle becomes thicker and stronger.
+The nervous system also learns to recruit muscle fibres more efficiently.
+That is why beginners often gain strength quickly before their muscles visibly grow.
+Without enough sleep and protein, repair is slower and progress stalls.
+Training the same muscle hard every day without rest can cause injury instead of growth.
+Strength is therefore built during recovery, not only during the workout itself.
+
+Why some foods spoil faster than others
+Bacteria and moulds grow fastest when they have warmth, moisture, and food.
+Fresh meat and cooked rice provide all three, so they spoil quickly at room temperature.
+Dry foods like crackers give microbes very little water, so they last much longer.
+Acidic foods such as pickles create an environment many microbes cannot tolerate.
+Refrigeration slows microbial growth but does not stop it completely.
+Freezing pauses growth almost entirely, though it does not reliably kill everything present.
+Salt and sugar preserve food partly by drawing water away from microbes.
+A sealed tin keeps new microbes out and, if heated properly, destroys those already inside.
+
+Why the seasons change
+Seasons are caused mainly by the tilt of Earth's axis, not by Earth being closer to the Sun.
+Earth's axis leans at about twenty-three and a half degrees as it orbits.
+For part of the year the northern hemisphere leans toward the Sun and receives more direct sunlight.
+Longer days and a higher Sun make that hemisphere warmer, producing summer.
+Six months later the southern hemisphere leans toward the Sun instead.
+When one hemisphere has summer, the other has winter.
+Near the equator sunlight stays fairly direct all year, so seasons there are usually wet and dry rather than hot and cold.
+Earth is actually slightly closer to the Sun during northern winter, which shows distance is not the main cause.
+
+Why bridges are built with arches and triangles
+A bridge must carry its own weight plus the weight of everything crossing it.
+An arch pushes the load outward and downward into strong supports at each end.
+Stone and concrete are very strong when squeezed, so arches suit those materials well.
+Triangles are used in trusses because a triangle cannot change shape without changing the length of a side.
+A rectangle, by contrast, can lean sideways into a slanted shape.
+By joining many triangles together, engineers spread forces through straight beams.
+Suspension bridges use cables in tension to hold the deck from tall towers.
+Every design is a way of guiding forces safely into the ground.
+
+Why hot air rises
+Heating air makes its molecules move faster and spread farther apart.
+The same volume of hot air therefore contains less mass than cold air.
+Because it is less dense, the surrounding colder air pushes it upward.
+This rising movement is called convection.
+Convection drives weather patterns, ocean currents, and the circulation in a heated room.
+A hot-air balloon rises because the air inside it is heated until it is lighter than the air outside.
+Letting the air cool makes the balloon descend again.
+Ceiling fans help in winter by pushing warm air that has gathered near the ceiling back down.
+
+Why we yawn and why yawns seem contagious
+Yawning involves a deep breath, a wide opening of the jaw, and a stretch of muscles in the face and neck.
+It often happens when we are tired, bored, or just waking up.
+Scientists still debate its exact purpose, though it may help regulate brain temperature or alertness.
+Seeing or hearing another person yawn often triggers one in us.
+This contagious effect is stronger between people who are emotionally close.
+Even reading about yawning can be enough to set one off.
+Animals such as dogs and chimpanzees show contagious yawning too.
+A yawn is therefore both a bodily reflex and a small social signal.
+
+Why glass is transparent but wood is not
+Light interacts with the electrons in a material as it passes through.
+In glass, visible light does not have enough energy to be absorbed by those electrons easily.
+Most of the light therefore passes through, and you can see what is on the other side.
+In wood, the structure absorbs and scatters light in many directions.
+Very little light emerges on the far side, so wood appears opaque.
+Coloured glass absorbs some wavelengths and lets others through, which gives it its tint.
+Frosted glass is translucent because its rough surface scatters light while still letting some pass.
+Transparency is thus about how a material handles light energy, not about whether it is solid.
