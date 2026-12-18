@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Language Learner 002</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 22px;
+  background: #10131b; color: #f1f3fa;
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+}
+main { max-width: 720px; margin: auto; }
+h1 { font-size: 25px; }
+p { color: #aab2c5; line-height: 1.5; }
+.panel {
+  background: #1b2130; border: 1px solid #30394d;
+  border-radius: 14px; padding: 16px; margin: 16px 0;
+}
+textarea, input {
+  width: 100%; background: #101722; color: white;
+  border: 1px solid #39445a; border-radius: 9px;
+  padding: 12px; font: inherit;
+}
+textarea { min-height: 230px; resize: vertical; }
+button {
+  background: #64d9c3; color: #071510;
+  border: 0; padding: 13px 17px; border-radius: 9px;
+  font-weight: 700; font-size: 15px; margin-top: 12px;
+}
+button:disabled { opacity: .5; }
+.stats { display: flex; gap: 10px; flex-wrap: wrap; }
+.stat {
+  background: #101722; padding: 12px;
+  border-radius: 9px; flex: 1; min-width: 100px;
+}
+.stat strong { display: block; font-size: 21px; margin-top: 5px; }
+.output {
+  background: #101722; border-radius: 9px;
+  padding: 14px; min-height: 110px;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.small { font-size: 12px; color: #8d9ab0; }
+</style>
+</head>
+<body>
+<main>
+<h1>Language Learner 002</h1>
+<p>Our second language experiment. This neural network uses the previous 8 characters to predict the next character.</p>
+
+<section class="panel">
+<h3>1. Training material</h3>
+<p class="small">The model learns from these English examples. You can add more text.</p>
+<textarea id="corpus">hello there.
+how are you?
+i am learning language.
+the sun rises in the east.
+the sky is blue.
+the world is full of interesting things.
+a computer can learn patterns from examples.
+artificial intelligence learns from data.
+what is your name?
+my name is phone ai.
+good morning.
+good evening.
+thank you very much.
+how can i help you?
+i like learning new things.
+the computer is learning how language works.
+people use language to communicate with each other.
+learning takes time and practice.
+we can build things by understanding how they work.
+the cat is sitting on the table.
+the dog is playing outside.
+today is a beautiful day.
+i want to learn something new.
+what are you doing today?
+i am happy to help.
+technology can make life easier.
+a student reads a book.
+the little bird is singing.
+the weather is nice today.
+please tell me your name.
+my favourite thing is learning.
+we are building an artificial intelligence.
+language is made of words and sentences.
+a good question can lead to a good answer.
+computers process information using patterns.
+</textarea>
+<button id="train">Train model from scratch</button>
+</section>
+
+<section class="panel">
+<h3>2. Learning progress</h3>
+<div class="stats">
+<div class="stat"><span class="small">Characters</span><strong id="chars">0</strong></div>
+<div class="stat"><span class="small">Vocabulary</span><strong id="vocab">0</strong></div>
+<div class="stat"><span class="small">Epoch</span><strong id="epoch">0</strong></div>
+<div class="stat"><span class="small">Training loss</span><strong id="loss">—</strong></div>
+</div>
+<p id="status">Waiting for training.</p>
+</section>
+
+<section class="panel">
+<h3>3. Generate text</h3>
+<p class="small">Give the model a starting phrase. It will use the previous 8 characters to predict what comes next.</p>
+<input id="prompt" value="hello" placeholder="Starting phrase">
+<button id="generate" disabled>Generate text</button>
+<div class="output" id="output">Generated text will appear here.</div>
+</section>
+
+<p class="small">Experiment 002 · Context-based neural network · Random initialization · No pretrained model</p>
+</main>
+
+<script>
+const CONTEXT = 8;
+const HIDDEN = 32;
+const EPOCHS = 20;
+const RATE = 0.025;
+
+let model = null;
+
+function softmax(logits) {
+  let max = Math.max(...logits);
+  let values = logits.map(v => Math.exp(v - max));
+  let total = values.reduce((a,b) => a+b, 0);
+  return values.map(v => v / total);
+}
+
+function makeContext(sequence, position, bos, inputSize) {
+  const context = new Array(CONTEXT).fill(bos);
+  const start = Math.max(0, position - CONTEXT);
+
+  for (let p = start; p < position; p++) {
+    context[CONTEXT - (position - p)] =
+      sequence[p];
+  }
+
+  return context;
+}
+
+function createModel(text) {
+  const chars = [...new Set(text)];
+  const vocabSize = chars.length;
+  const bos = vocabSize;
+  const inputSize = vocabSize + 1;
+
+  const W1 = new Float32Array(CONTEXT * inputSize * HIDDEN);
+  const b1 = new Float32Array(HIDDEN);
+  const W2 = new Float32Array(HIDDEN * vocabSize);
+  const b2 = new Float32Array(vocabSize);
+
+  for (let i = 0; i < W1.length; i++) {
+    W1[i] = (Math.random() - 0.5) * 0.06;
+  }
+
+  for (let i = 0; i < W2.length; i++) {
+    W2[i] = (Math.random() - 0.5) * 0.06;
+  }
+
+  const ids = new Map(chars.map((c,i) => [c,i]));
+  const sequence = [...text].map(c => ids.get(c));
+
+  return {
+    chars, ids, vocabSize, bos, inputSize,
+    W1, b1, W2, b2, sequence
+  };
+}
+
+function forward(m, context) {
+  const hidden = new Float32Array(HIDDEN);
+
+  for (let h = 0; h < HIDDEN; h++) {
+    let value = m.b1[h];
+
+    for (let slot = 0; slot < CONTEXT; slot++) {
+      const row = slot * m.inputSize + context[slot];
+      value += m.W1[row * HIDDEN + h];
+    }
+
+    hidden[h] = Math.tanh(value);
+  }
+
+  const logits = new Float32Array(m.vocabSize);
+
+  for (let j = 0; j < m.vocabSize; j++) {
+    let value = m.b2[j];
+
+    for (let h = 0; h < HIDDEN; h++) {
+      value += hidden[h] * m.W2[h * m.vocabSize + j];
+    }
+
+    logits[j] = value;
+  }
+
+  return { hidden, probs: softmax(Array.from(logits)) };
+}
+
+function trainExample(m, context, target) {
+  const result = forward(m, context);
+  const hidden = result.hidden;
+  const probs = result.probs;
+
+  const gradHidden = new Float32Array(HIDDEN);
+  const gradLogits = new Float32Array(m.vocabSize);
+
+  const loss = -Math.log(Math.max(probs[target], 1e-10));
+
+  // Calculate output gradients.
+  for (let j = 0; j < m.vocabSize; j++) {
+    const gradient = probs[j] - (j === target ? 1 : 0);
+    gradLogits[j] = gradient;
+
+    for (let h = 0; h < HIDDEN; h++) {
+      gradHidden[h] += gradient * m.W2[h * m.vocabSize + j];
+    }
+  }
+
+  // Calculate hidden-layer gradients before updating weights.
+  const gradPre = new Float32Array(HIDDEN);
+
+  for (let h = 0; h < HIDDEN; h++) {
+    gradPre[h] = gradHidden[h] * (1 - hidden[h] * hidden[h]);
+  }
+
+  // Update output weights and biases.
+  for (let j = 0; j < m.vocabSize; j++) {
+    m.b2[j] -= RATE * gradLogits[j];
+
+    for (let h = 0; h < HIDDEN; h++) {
+      m.W2[h * m.vocabSize + j] -=
+        RATE * gradLogits[j] * hidden[h];
+    }
+  }
+
+  // Update hidden weights and biases.
+  for (let h = 0; h < HIDDEN; h++) {
+    m.b1[h] -= RATE * gradPre[h];
+
+    for (let slot = 0; slot < CONTEXT; slot++) {
+      const row = slot * m.inputSize + context[slot];
+      m.W1[row * HIDDEN + h] -= RATE * gradPre[h];
+    }
+  }
+
+  return loss;
+}
+
+function shuffle(array) {
+  for (let i = array.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [array[i], array[j]] = [array[j], array[i]];
+  }
+}
+
+async function train(m) {
+  const examples = m.sequence.length - 1;
+
+  if (examples < 20) throw new Error("Add more training text.");
+
+  for (let epoch = 1; epoch <= EPOCHS; epoch++) {
+    const order = Array.from(
+      { length: examples },
+      (_, i) => i
+    );
+
+    shuffle(order);
+    let totalLoss = 0;
+
+    for (const position of order) {
+      const context = makeContext(
+        m.sequence, position, m.bos, m.inputSize
+      );
+
+      totalLoss += trainExample(
+        m, context, m.sequence[position]
+      );
+    }
+
+    const averageLoss = totalLoss / examples;
+
+    document.getElementById("epoch").textContent = epoch;
+    document.getElementById("loss").textContent =
+      averageLoss.toFixed(4);
+    document.getElementById("status").textContent =
+      "Training... epoch " + epoch + " of " + EPOCHS;
+
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+}
+
+document.getElementById("train").addEventListener("click", async () => {
+  const text = document.getElementById("corpus").value;
+
+  if (text.length < 50) {
+    alert("Please add more training text.");
+    return;
+  }
+
+  const trainButton = document.getElementById("train");
+  const generateButton = document.getElementById("generate");
+
+  trainButton.disabled = true;
+  generateButton.disabled = true;
+  model = null;
+
+  document.getElementById("status").textContent =
+    "Initializing a new neural network...";
+  document.getElementById("epoch").textContent = "0";
+  document.getElementById("loss").textContent = "—";
+
+  try {
+    model = createModel(text);
+
+    document.getElementById("chars").textContent = text.length;
+    document.getElementById("vocab").textContent = model.vocabSize;
+
+    await train(model);
+
+    document.getElementById("status").textContent =
+      "Training complete! Your model has learned from 8-character contexts.";
+
+    generateButton.disabled = false;
+  } catch (error) {
+    model = null;
+    document.getElementById("status").textContent =
+      "Training error: " + error.message;
+  } finally {
+    trainButton.disabled = false;
+  }
+});
+
+document.getElementById("generate").addEventListener("click", () => {
+  if (!model) return;
+
+  const prompt = document.getElementById("prompt").value;
+  const { chars, ids, bos, inputSize } = model;
+
+  for (const char of prompt) {
+    if (!ids.has(char)) {
+      document.getElementById("output").textContent =
+        "The model doesn't know the character: " + char;
+      return;
+    }
+  }
+
+  let sequence = prompt.split("").map(c => ids.get(c));
+  let result = prompt;
+
+  for (let i = 0; i < 250; i++) {
+    const context = new Array(CONTEXT).fill(bos);
+    const recent = sequence.slice(-CONTEXT);
+
+    for (let j = 0; j < recent.length; j++) {
+      context[CONTEXT - recent.length + j] = recent[j];
+    }
+
+    const prediction = forward(model, context);
+    const temperature = 0.8;
+
+    const adjusted = prediction.probs.map(p =>
+      Math.pow(Math.max(p, 1e-10), 1 / temperature)
+    );
+
+    const total = adjusted.reduce((a,b) => a+b, 0);
+    const probabilities = adjusted.map(p => p / total);
+
+    let random = Math.random();
+    let next = probabilities.length - 1;
+
+    for (let j = 0; j < probabilities.length; j++) {
+      random -= probabilities[j];
+      if (random <= 0) {
+        next = j;
+        break;
+      }
+    }
+
+    sequence.push(next);
+    result += chars[next];
+  }
+
+  document.getElementById("output").textContent = result;
+});
+</script>
+</body>
+</html>
