@@ -111,6 +111,14 @@ computers process information using patterns.
 <div class="output" id="output">Generated text will appear here.</div>
 </section>
 
+<section class="panel">
+<h3>4. Save / load model</h3>
+<p class="small">Save the trained weights on this device, then load them later without retraining.</p>
+<button id="saveModel">Save Model</button>
+<button id="loadModel">Load Saved Model</button>
+<p id="saveStatus">Checking for a saved model...</p>
+</section>
+
 <p class="small">Experiment 002 · Context-based neural network · Random initialization · No pretrained model</p>
 </main>
 
@@ -384,6 +392,117 @@ document.getElementById("generate").addEventListener("click", () => {
 
   document.getElementById("output").textContent = result;
 });
+
+const SAVE_KEY = "phone-ai-language-002-model-v1";
+
+function setSaveStatus(message) {
+  document.getElementById("saveStatus").textContent = message;
+}
+
+function checkSavedModel() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) {
+      setSaveStatus("No saved model found on this device yet. Train the model, then tap Save Model.");
+      return null;
+    }
+    const data = JSON.parse(raw);
+    if (!data || !Array.isArray(data.chars) || !Array.isArray(data.W1)) {
+      setSaveStatus("A saved model was found, but it looks damaged. Train and save again.");
+      return null;
+    }
+    const when = data.savedAt ? " Saved: " + new Date(data.savedAt).toLocaleString() + "." : "";
+    setSaveStatus("Saved model available on this device." + when + " Tap Load Saved Model to use it without retraining.");
+    return data;
+  } catch (error) {
+    setSaveStatus("Could not check saved model storage: " + error.message);
+    return null;
+  }
+}
+
+document.getElementById("saveModel").addEventListener("click", () => {
+  if (!model) {
+    setSaveStatus("Nothing to save yet. Train the model first, then tap Save Model.");
+    return;
+  }
+  try {
+    const data = {
+      version: 1,
+      savedAt: new Date().toISOString(),
+      context: CONTEXT,
+      hidden: HIDDEN,
+      chars: model.chars,
+      vocabSize: model.vocabSize,
+      bos: model.bos,
+      inputSize: model.inputSize,
+      W1: Array.from(model.W1),
+      b1: Array.from(model.b1),
+      W2: Array.from(model.W2),
+      b2: Array.from(model.b2)
+    };
+    const raw = JSON.stringify(data);
+    localStorage.setItem(SAVE_KEY, raw);
+    // Verify the write actually persisted and parses back correctly.
+    const readBack = localStorage.getItem(SAVE_KEY);
+    if (!readBack || readBack.length !== raw.length) {
+      throw new Error("storage verification failed");
+    }
+    const parsed = JSON.parse(readBack);
+    if (parsed.W1.length !== model.W1.length || parsed.b1.length !== model.b1.length ||
+        parsed.W2.length !== model.W2.length || parsed.b2.length !== model.b2.length ||
+        parsed.chars.length !== model.chars.length) {
+      throw new Error("saved weights did not verify");
+    }
+    setSaveStatus("Model saved successfully on this device. Weights W1, b1, W2 and b2 are stored. You can close the page, reopen it, and tap Load Saved Model.");
+  } catch (error) {
+    setSaveStatus("Save failed — model was NOT saved: " + error.message);
+  }
+});
+
+document.getElementById("loadModel").addEventListener("click", () => {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) {
+      setSaveStatus("No saved model found. Train the model first, then tap Save Model.");
+      return;
+    }
+    const data = JSON.parse(raw);
+    if (data.context !== CONTEXT || data.hidden !== HIDDEN) {
+      setSaveStatus("Saved model uses different context/hidden sizes and cannot be loaded in this page.");
+      return;
+    }
+    const chars = data.chars;
+    const vocabSize = data.vocabSize;
+    if (!Array.isArray(chars) || chars.length !== vocabSize ||
+        data.W1.length !== CONTEXT * data.inputSize * HIDDEN ||
+        data.b1.length !== HIDDEN ||
+        data.W2.length !== HIDDEN * vocabSize ||
+        data.b2.length !== vocabSize) {
+      setSaveStatus("Saved model is damaged or incomplete, so it was not loaded. Train and save again.");
+      return;
+    }
+    model = {
+      chars: chars,
+      ids: new Map(chars.map((c,i) => [c,i])),
+      vocabSize: vocabSize,
+      bos: data.bos,
+      inputSize: data.inputSize,
+      W1: Float32Array.from(data.W1),
+      b1: Float32Array.from(data.b1),
+      W2: Float32Array.from(data.W2),
+      b2: Float32Array.from(data.b2),
+      sequence: []
+    };
+    document.getElementById("vocab").textContent = model.vocabSize;
+    document.getElementById("generate").disabled = false;
+    document.getElementById("status").textContent = "Saved model loaded. You can generate text without retraining.";
+    setSaveStatus("Saved model loaded successfully. Go to Generate text and tap Generate — no retraining needed.");
+  } catch (error) {
+    setSaveStatus("Load failed: " + error.message);
+  }
+});
+
+checkSavedModel();
 </script>
 </body>
 </html>
