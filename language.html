@@ -1,1 +1,233 @@
-<!-- Paste HTML code here -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone AI — Language Learner 001</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 22px;
+  background: #10131b; color: #f1f3fa;
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+}
+main { max-width: 720px; margin: auto; }
+h1 { font-size: 25px; }
+p { color: #aab2c5; line-height: 1.5; }
+.panel {
+  background: #1b2130; border: 1px solid #30394d;
+  border-radius: 14px; padding: 16px; margin: 16px 0;
+}
+textarea, input {
+  width: 100%; background: #101722; color: white;
+  border: 1px solid #39445a; border-radius: 9px;
+  padding: 12px; font: inherit;
+}
+textarea { min-height: 170px; resize: vertical; }
+button {
+  background: #64d9c3; color: #071510;
+  border: 0; padding: 13px 17px; border-radius: 9px;
+  font-weight: 700; font-size: 15px; margin-top: 12px;
+}
+button:disabled { opacity: .5; }
+.stats { display: flex; gap: 10px; flex-wrap: wrap; }
+.stat {
+  background: #101722; padding: 12px;
+  border-radius: 9px; flex: 1; min-width: 110px;
+}
+.stat strong { display: block; font-size: 21px; margin-top: 5px; }
+.output {
+  background: #101722; border-radius: 9px;
+  padding: 14px; min-height: 100px;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.small { font-size: 12px; color: #8d9ab0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Phone AI — Language Learner 001</h1>
+  <p>Our first language experiment. Starting from random weights, this tiny neural network learns character patterns from text.</p>
+
+  <section class="panel">
+    <h3>1. Training material</h3>
+    <p class="small">The model learns from the text below. Add more sentences to teach it more patterns.</p>
+    <textarea id="corpus">hello there.
+how are you?
+i am learning language.
+the sun rises in the east.
+the sky is blue.
+the world is full of interesting things.
+a computer can learn patterns from examples.
+artificial intelligence learns from data.
+what is your name?
+my name is phone ai.
+good morning.
+good evening.
+thank you very much.
+how can i help you?
+i like learning new things.
+</textarea>
+    <button id="train">Train from scratch</button>
+  </section>
+
+  <section class="panel">
+    <h3>2. Learning progress</h3>
+    <div class="stats">
+      <div class="stat"><span class="small">Characters</span><strong id="chars">0</strong></div>
+      <div class="stat"><span class="small">Vocabulary</span><strong id="vocab">0</strong></div>
+      <div class="stat"><span class="small">Training loss</span><strong id="loss">—</strong></div>
+    </div>
+    <p id="status">Waiting for training.</p>
+  </section>
+
+  <section class="panel">
+    <h3>3. Generate text</h3>
+    <p class="small">Give the model a starting character or phrase. It will continue using what it learned.</p>
+    <input id="prompt" value="hello" placeholder="Starting text">
+    <button id="generate" disabled>Generate text</button>
+    <div class="output" id="output">Your model's generated text will appear here.</div>
+  </section>
+
+  <p class="small">Experiment 001 • Character-level bigram neural network • No pretrained model</p>
+</main>
+
+<script>
+let model = null;
+
+function softmax(logits) {
+  const max = Math.max(...logits);
+  const exps = logits.map(x => Math.exp(x - max));
+  const sum = exps.reduce((a,b) => a+b, 0);
+  return exps.map(x => x / sum);
+}
+
+function trainModel(text) {
+  const chars = [...new Set(text)];
+  const size = chars.length;
+  const ids = new Map(chars.map((c,i) => [c,i]));
+
+  // Randomly initialize the model's weights.
+  const weights = new Float32Array(size * size);
+  const bias = new Float32Array(size);
+
+  for (let i = 0; i < weights.length; i++) {
+    weights[i] = (Math.random() - 0.5) * 0.08;
+  }
+
+  const learningRate = 0.08;
+  const epochs = 30;
+  const pairs = [];
+
+  for (let i = 0; i < text.length - 1; i++) {
+    pairs.push([ids.get(text[i]), ids.get(text[i+1])]);
+  }
+
+  let loss = 0;
+
+  for (let epoch = 0; epoch < epochs; epoch++) {
+    let totalLoss = 0;
+
+    for (const [current, target] of pairs) {
+      const logits = [];
+
+      for (let j = 0; j < size; j++) {
+        logits.push(weights[current * size + j] + bias[j]);
+      }
+
+      const probs = softmax(logits);
+      totalLoss -= Math.log(Math.max(probs[target], 1e-10));
+
+      // Gradient descent updates the weights and biases.
+      for (let j = 0; j < size; j++) {
+        const gradient = probs[j] - (j === target ? 1 : 0);
+        weights[current * size + j] -= learningRate * gradient;
+        bias[j] -= learningRate * gradient;
+      }
+    }
+
+    loss = totalLoss / pairs.length;
+  }
+
+  return { chars, ids, weights, bias, size, loss };
+}
+
+function predictNext(currentId) {
+  const { weights, bias, size } = model;
+  const logits = [];
+
+  for (let j = 0; j < size; j++) {
+    logits.push(weights[currentId * size + j] + bias[j]);
+  }
+
+  return softmax(logits);
+}
+
+function sample(probs) {
+  let r = Math.random();
+  for (let i = 0; i < probs.length; i++) {
+    r -= probs[i];
+    if (r <= 0) return i;
+  }
+  return probs.length - 1;
+}
+
+document.getElementById("train").addEventListener("click", async () => {
+  const text = document.getElementById("corpus").value;
+  if (text.length < 20) {
+    alert("Please provide at least 20 characters of training text.");
+    return;
+  }
+
+  const trainButton = document.getElementById("train");
+  trainButton.disabled = true;
+  document.getElementById("generate").disabled = true;
+  document.getElementById("status").textContent = "Training from random weights...";
+
+  // Allow the page to update before training starts.
+  await new Promise(resolve => setTimeout(resolve, 30));
+
+  try {
+    model = trainModel(text);
+    document.getElementById("chars").textContent = text.length;
+    document.getElementById("vocab").textContent = model.size;
+    document.getElementById("loss").textContent = model.loss.toFixed(4);
+    document.getElementById("status").textContent =
+      "Training complete. The model has learned character-to-character patterns.";
+    document.getElementById("generate").disabled = false;
+  } catch (error) {
+    document.getElementById("status").textContent = "Training error: " + error.message;
+  } finally {
+    trainButton.disabled = false;
+  }
+});
+
+document.getElementById("generate").addEventListener("click", () => {
+  if (!model) return;
+
+  const prompt = document.getElementById("prompt").value;
+  const chars = model.chars;
+  const ids = model.ids;
+
+  let result = prompt;
+  let current = prompt.length ? prompt[prompt.length - 1] : chars[0];
+
+  if (!ids.has(current)) {
+    document.getElementById("output").textContent =
+      "The model doesn't know that character. Try a character from its training text.";
+    return;
+  }
+
+  for (let i = 0; i < 250; i++) {
+    const probabilities = predictNext(ids.get(current));
+    const nextId = sample(probabilities);
+    current = chars[nextId];
+    result += current;
+  }
+
+  document.getElementById("output").textContent = result;
+});
+</script>
+</body>
+</html>
