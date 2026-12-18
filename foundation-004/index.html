@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Language Foundation 004</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:18px;background:#10131b;color:#edf0f7;font-family:-apple-system,Arial,sans-serif}
+main{max-width:760px;margin:auto}h1{font-size:24px}a{color:#8fd8c7}
+.card{background:#1a2030;border:1px solid #30394d;border-radius:14px;padding:16px;margin:16px 0}
+input,select{width:100%;background:#101622;color:#fff;border:1px solid #3b465d;border-radius:9px;padding:11px;margin:5px 0;font:inherit}
+button{border:0;border-radius:9px;padding:12px 15px;background:#64d9c3;color:#071510;font-weight:700;margin:5px 4px 5px 0}
+button.secondary{background:#303b50;color:#fff}button:disabled{opacity:.5}
+.small{font-size:13px;color:#9ca8bb;line-height:1.5}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101622;border-radius:9px;padding:12px;max-height:300px;overflow:auto}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat{background:#101622;border-radius:9px;padding:12px}
+.stat strong{display:block;font-size:20px}
+</style></head><body><main>
+<h1>Language Foundation 004</h1>
+<p class="small">A decoder-only Transformer trained entirely from random weights on your own text. No pretrained weights, no AI API.
+<a href="./data-manager.html">Data Manager</a> · <a href="./chat.html">Chat</a></p>
+
+<section class="card"><h2>Project status</h2>
+<div class="grid">
+<div class="stat"><span class="small">Datasets</span><strong id="statData">…</strong></div>
+<div class="stat"><span class="small">Training characters</span><strong id="statChars">…</strong></div>
+<div class="stat"><span class="small">Tokenizer vocabulary</span><strong id="statTok">…</strong></div>
+<div class="stat"><span class="small">Checkpoints</span><strong id="statCkpt">…</strong></div>
+</div>
+<pre id="gpuStatus">Checking WebGPU…</pre></section>
+
+<section class="card"><h2>Train model (real training, CPU)</h2>
+<p class="small">Training runs in JavaScript on the CPU in this version — even if WebGPU is available, GPU training is not yet implemented and this page will not pretend otherwise. Start small on a phone.</p>
+<div class="grid">
+<label class="small">Model width (d_model)<input type="number" id="dModel" value="32" min="16" max="128" step="16"></label>
+<label class="small">Layers<input type="number" id="nLayers" value="2" min="1" max="6"></label>
+<label class="small">Attention heads<input type="number" id="nHeads" value="4" min="1" max="8"></label>
+<label class="small">Context (tokens)<input type="number" id="context" value="32" min="8" max="128"></label>
+<label class="small">Learning rate<input type="number" id="lr" value="0.003" step="0.001"></label>
+<label class="small">Steps this run<input type="number" id="steps" value="200" min="10" max="10000"></label>
+</div>
+<button id="trainNew">Train new model from random weights</button>
+<label class="small">Resume from checkpoint<select id="ckptSelect"><option value="">— none —</option></select></label>
+<button class="secondary" id="trainResume">Resume training from selected checkpoint</button>
+<pre id="trainLog">Import data and train a tokenizer in the Data Manager first.</pre></section>
+
+<section class="card"><h2>Checkpoints</h2>
+<div id="ckptList" class="small">Loading…</div>
+<p class="small">Each checkpoint stores weights, tokenizer, optimizer state, step count and loss history, so training can resume exactly. Datasets are stored separately and are never deleted by training.</p></section>
+</main>
+<script src="./tokenizer.js"></script>
+<script src="./storage.js"></script>
+<script src="./model.js"></script>
+<script src="./trainer.js"></script>
+<script>
+async function loadCorpus() {
+  const datasets = await Storage004.getAll('datasets');
+  const savedTok = await Storage004.get('tokenizer','current');
+  if (!datasets.length) throw new Error('No datasets. Import text in the Data Manager first.');
+  if (!savedTok) throw new Error('No tokenizer. Train one in the Data Manager first.');
+  const tokenizer = BPETokenizer.fromJSON(savedTok.data);
+  const trainText = datasets.map(d=>d.split.trainText).join('\n');
+  const valText = datasets.map(d=>d.split.validationText).join('\n');
+  return { datasets, tokenizer, trainIds: tokenizer.encode(trainText), valIds: tokenizer.encode(valText) };
+}
+async function refresh() {
+  const datasets = await Storage004.getAll('datasets');
+  const tok = await Storage004.get('tokenizer','current');
+  const ckpts = (await Storage004.getAll('checkpoints')).sort((a,b)=>b.createdAt-a.createdAt);
+  document.getElementById('statData').textContent = datasets.length;
+  document.getElementById('statChars').textContent = datasets.reduce((n,d)=>n+d.stats.characters,0).toLocaleString();
+  document.getElementById('statTok').textContent = tok ? tok.data.vocab.length : 'none';
+  document.getElementById('statCkpt').textContent = ckpts.length;
+  const sel = document.getElementById('ckptSelect');
+  sel.innerHTML = '<option value="">— none —</option>';
+  const list = document.getElementById('ckptList'); list.innerHTML = ckpts.length ? '' : 'No checkpoints yet.';
+  for (const c of ckpts) {
+    const opt = document.createElement('option'); opt.value=c.id;
+    opt.textContent = c.name+' · step '+c.step+' · '+new Date(c.createdAt).toLocaleString(); sel.appendChild(opt);
+    const div = document.createElement('div');
+    const last = c.history[c.history.length-1];
+    div.textContent = c.name+' — step '+c.step+(last ? ', train loss '+last.trainLoss.toFixed(3)+', validation '+(last.validationLoss==null?'n/a':last.validationLoss.toFixed(3)) : '')+' — '+new Date(c.createdAt).toLocaleString();
+    list.appendChild(div);
+  }
+}
+async function runTraining(trainer, corpus, logEl) {
+  const steps = Number(document.getElementById('steps').value)||200;
+  logEl.textContent = 'Parameters: '+trainer.model.paramCount().toLocaleString()+
+    ' · train tokens: '+corpus.trainIds.length.toLocaleString()+
+    ' · validation tokens: '+corpus.valIds.length.toLocaleString()+
+    '\nStarting at step '+trainer.step+'. Training on CPU…';
+  const started = Date.now();
+  await trainer.trainSteps(corpus.trainIds, corpus.valIds, steps, entry => {
+    logEl.textContent += '\nstep '+entry.step+' · train loss '+entry.trainLoss.toFixed(4)+
+      ' · validation loss '+(entry.validationLoss==null?'n/a':entry.validationLoss.toFixed(4));
+    logEl.scrollTop = logEl.scrollHeight;
+  });
+  const ckpt = trainer.checkpoint('foundation-004 step '+trainer.step, corpus.datasets.map(d=>d.id));
+  await Storage004.put('checkpoints', ckpt);
+  logEl.textContent += '\nDone in '+Math.round((Date.now()-started)/1000)+'s. Checkpoint saved at step '+trainer.step+
+    '. Open Chat to generate, or resume training here.';
+  await refresh();
+}
+document.getElementById('trainNew').onclick = async (e) => {
+  const logEl = document.getElementById('trainLog'); e.target.disabled = true;
+  try {
+    const corpus = await loadCorpus();
+    const dModel = Number(document.getElementById('dModel').value)||32;
+    const model = new TransformerLM({ vocabSize: corpus.tokenizer.vocabSize, dModel,
+      nLayers: Number(document.getElementById('nLayers').value)||2,
+      nHeads: Number(document.getElementById('nHeads').value)||4,
+      context: Number(document.getElementById('context').value)||32, ffSize: dModel*2 });
+    const trainer = new Trainer004(model, corpus.tokenizer, { lr: Number(document.getElementById('lr').value)||0.003 });
+    await runTraining(trainer, corpus, logEl);
+  } catch(err) { logEl.textContent = 'Error: '+err.message; }
+  e.target.disabled = false;
+};
+document.getElementById('trainResume').onclick = async (e) => {
+  const logEl = document.getElementById('trainLog');
+  const id = document.getElementById('ckptSelect').value;
+  if (!id) { logEl.textContent='Select a checkpoint to resume from.'; return; }
+  e.target.disabled = true;
+  try {
+    const corpus = await loadCorpus();
+    const ckpt = await Storage004.get('checkpoints', id);
+    const trainer = Trainer004.fromCheckpoint(ckpt);
+    // Re-encode with the checkpoint's own tokenizer so ids always match its weights.
+    corpus.trainIds = trainer.tokenizer.encode(corpus.datasets.map(d=>d.split.trainText).join('\n'));
+    corpus.valIds = trainer.tokenizer.encode(corpus.datasets.map(d=>d.split.validationText).join('\n'));
+    await runTraining(trainer, corpus, logEl);
+  } catch(err) { logEl.textContent = 'Error: '+err.message; }
+  e.target.disabled = false;
+};
+(async () => {
+  await refresh();
+  const gpu = await detectWebGPU004();
+  document.getElementById('gpuStatus').textContent = 'WebGPU: '+(gpu.available?'available':'not available')+' — '+gpu.reason;
+})();
+</script></body></html>
