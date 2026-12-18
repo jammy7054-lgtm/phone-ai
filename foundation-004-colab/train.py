@@ -15,7 +15,8 @@ Tiny CPU smoke test:
   python train.py --steps 5 --vocab-size 512 --d-model 64 --layers 2 \
       --heads 4 --context 64 --batch-size 2 --accum 2
 """
-import argparse, json, math, os, random, re, time
+import argparse, json, math, os, random, re, shutil, time
+from datetime import datetime, timezone
 from collections import Counter
 from pathlib import Path
 
@@ -172,6 +173,33 @@ class TransformerLM(nn.Module):
 def param_count(model):
     return sum(p.numel() for p in model.parameters())
 
+# Fixed evaluation prompts: same every session, so samples are comparable.
+# Loss falling alone never proves fluent English; judge these samples.
+EVAL_PROMPTS = [
+    "Hello, how are you?",
+    "My name is",
+    "The cat sat on",
+    "In Lagos, people",
+    "Artificial intelligence is",
+    "Q: What is your name?\nA:",
+    "Once upon a time,",
+    "The computer can",
+]
+
+def gpu_memory_mb(device):
+    if device.type == "cuda":
+        return round(torch.cuda.max_memory_allocated() / (1024 * 1024), 1)
+    return 0
+
+@torch.no_grad()
+def fixed_eval_samples(model, tok, device, max_new=60):
+    samples = []
+    for prompt in EVAL_PROMPTS:
+        pids = torch.tensor([tok.encode(prompt)], dtype=torch.long, device=device)
+        out = model.generate(pids, max_new=max_new, temperature=0.8)
+        samples.append({"prompt": prompt, "generated": tok.decode(out[0].tolist())})
+    return samples
+
 # ----------------------------- Training -----------------------------
 def get_batch(data, batch, ctx, device):
     ix = torch.randint(len(data) - ctx - 1, (batch,))
@@ -190,10 +218,21 @@ def eval_loss(model, data, batch, ctx, device, iters=20):
     model.train()
     return sum(losses) / len(losses)
 
-def save_checkpoint(path, model, opt, step, cfg, tok_path, scaler=None):
+def save_checkpoint(path, model, opt, step, cfg, tok_path, scaler=None,
+                    scheduler=None, tokens_processed=0, elapsed_sec=0.0,
+                    vocab_size=None, param_total=None):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
+    # Keep a tokenizer copy beside every checkpoint dir for exact resume.
+    tok_copy = Path(path).parent / "tokenizer.json"
+    if Path(tok_path).exists() and Path(tok_path).resolve() != tok_copy.resolve():
+        shutil.copyfile(tok_path, tok_copy)
     torch.save({"model": model.state_dict(), "optimizer": opt.state_dict(),
-                "step": step, "config": cfg, "tokenizer": str(tok_path),
+                "scheduler": scheduler, "step": step, "config": cfg,
+                "tokenizer": str(tok_copy), "tokenizer_path": str(tok_copy),
+                "vocab_size": vocab_size, "param_count": param_total,
+                "tokens_processed": tokens_processed,
+                "elapsed_sec": elapsed_sec,
+                "saved_at": datetime.now(timezone.utc).isoformat(),
                 "scaler": scaler.state_dict() if scaler else None}, path)
 
 def main():
@@ -249,19 +288,28 @@ def main():
     print(f"tokens: {len(ids):,}  (chars/token {len(text)/max(len(ids),1):.2f})")
     data = torch.tensor(ids, dtype=torch.long)
     n_val = max(args.context + 2, int(len(data) * 0.1))
+    # Validation is the final 10% tail, completely separate: never sampled
+    # for training batches, only used by eval_loss().
     train_data, val_data = data[:-n_val], data[-n_val:]
+    print(f"split: train_tokens={len(train_data):,} val_tokens={len(val_data):,} (val held out, never trained on)")
 
     cfg = {"vocab_size": tok.vocab_size, "d_model": args.d_model, "layers": args.layers,
            "heads": args.heads, "context": args.context,
            "ffn": args.ffn or 4 * args.d_model, "dropout": args.dropout}
     model = TransformerLM(cfg).to(device)
     model.grad_checkpointing = args.grad_checkpointing
-    print(f"config={cfg}\nparameters: {param_count(model):,} ({param_count(model)/1e6:.1f}M)")
+    pc = param_count(model)
+    print(f"config={cfg}\nparameters: {pc:,} ({pc/1e6:.1f}M)")
+    if args.d_model >= 512 and args.layers >= 8:  # full-size config only
+        assert 80_000_000 <= pc <= 120_000_000, f"parameter count {pc:,} outside ~100M target range 80M-120M"
+        print("parameter count verified: within ~100M target range (80M-120M)")
 
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95),
                             weight_decay=0.1, fused=(device.type == "cuda"))
     scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
     start_step = 0
+    tokens_processed = 0
+    elapsed_before = 0.0
     if latest.exists() and not args.fresh:
         ck = torch.load(latest, map_location=device, weights_only=False)
         if ck["config"] != cfg:
@@ -270,7 +318,9 @@ def main():
             model.load_state_dict(ck["model"]); opt.load_state_dict(ck["optimizer"])
             if ck.get("scaler") and device.type == "cuda": scaler.load_state_dict(ck["scaler"])
             start_step = ck["step"]
-            print(f"resumed from {latest} at step {start_step}")
+            tokens_processed = ck.get("tokens_processed", 0)
+            elapsed_before = ck.get("elapsed_sec", 0.0)
+            print(f"resumed from {latest} at step {start_step} tokens_processed={tokens_processed:,} elapsed_sec={elapsed_before:.1f}")
 
     total = start_step + args.steps
     def lr_at(step):
@@ -278,6 +328,16 @@ def main():
         p = min(1.0, (step - args.warmup) / max(total - args.warmup, 1))
         return args.lr * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * p)))
 
+    run_start = time.time()
+    metrics_path = ckpt_dir / "metrics.jsonl"
+    def scheduler_state(step):
+        # LR schedule is deterministic (warmup+cosine); store it explicitly
+        # so resume is exact even if defaults change later.
+        return {"type": "warmup_cosine", "base_lr": args.lr,
+                "warmup": args.warmup, "total_steps_planned": total,
+                "step": step, "lr": lr_at(step)}
+    def elapsed_total():
+        return elapsed_before + (time.time() - run_start)
     model.train()
     for step in range(start_step, total):
         for g in opt.param_groups: g["lr"] = lr_at(step)
@@ -293,23 +353,48 @@ def main():
         scaler.unscale_(opt)
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         scaler.step(opt); scaler.update()
+        tokens_processed += args.batch_size * args.accum * args.context
         done = step + 1
         if done % 10 == 0 or done == total:
             msg = f"step {done}/{total} train_loss={accum_loss:.4f} lr={lr_at(step):.2e}"
             if done % args.eval_every == 0 or done == total:
-                msg += f" val_loss={eval_loss(model, val_data, args.batch_size, args.context, device):.4f}"
+                vl = eval_loss(model, val_data, args.batch_size, args.context, device)
+                msg += f" val_loss={vl:.4f}"
+                rec = {"step": done, "train_loss": round(accum_loss, 6),
+                       "val_loss": round(vl, 6),
+                       "tokens_processed": tokens_processed,
+                       "gpu_memory_mb": gpu_memory_mb(device),
+                       "elapsed_sec": round(elapsed_total(), 1),
+                       "lr": lr_at(step),
+                       "time": datetime.now(timezone.utc).isoformat()}
+                with open(metrics_path, "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(rec) + "\n")
+                msg += f" tokens={tokens_processed:,} gpu_mem_mb={rec['gpu_memory_mb']} elapsed={rec['elapsed_sec']}s"
             print(msg, flush=True)
         if done % args.save_every == 0 or done == total:
-            save_checkpoint(latest, model, opt, done, cfg, tok_path, scaler)
-            save_checkpoint(ckpt_dir / f"step_{done}.pt", model, opt, done, cfg, tok_path, scaler)
+            kw = dict(scheduler=scheduler_state(done),
+                      tokens_processed=tokens_processed,
+                      elapsed_sec=elapsed_total(),
+                      vocab_size=tok.vocab_size, param_total=pc)
+            save_checkpoint(latest, model, opt, done, cfg, tok_path, scaler, **kw)
+            save_checkpoint(ckpt_dir / f"step_{done}.pt", model, opt, done, cfg, tok_path, scaler, **kw)
             print(f"checkpoint saved: {latest} (step {done})")
 
-    # Sample generation from the trained/resumed model
-    prompt = "Hello, how are you?"
-    pids = torch.tensor([tok.encode(prompt)], dtype=torch.long, device=device)
-    out = model.generate(pids, max_new=60)
-    print("\n--- sample ---\n" + tok.decode(out[0].tolist()))
-    print(f"\ndone. final step={total}, checkpoint={latest}")
+    # Fixed evaluation set: same prompts every session, saved + printed.
+    # Judge English from these samples, never from loss reduction alone.
+    samples = fixed_eval_samples(model, tok, device)
+    eval_json = ckpt_dir / f"eval_samples_step_{total}.json"
+    eval_txt = ckpt_dir / f"eval_samples_step_{total}.txt"
+    eval_json.write_text(json.dumps({"step": total, "samples": samples}, indent=2), encoding="utf-8")
+    eval_txt.write_text("\n\n".join(
+        f"PROMPT: {x['prompt']}\nGENERATED: {x['generated']}" for x in samples), encoding="utf-8")
+    print("\n--- fixed evaluation samples (judge English from these, not loss alone) ---")
+    for x in samples:
+        print(f"\nPROMPT: {x['prompt']}\nGENERATED: {x['generated']}")
+    print(f"\neval samples saved: {eval_txt} and {eval_json}")
+    print(f"metrics log: {metrics_path}")
+    print(f"done. final step={total}, tokens_processed={tokens_processed:,}, "
+          f"elapsed_sec={elapsed_total():.1f}, gpu_memory_mb={gpu_memory_mb(device)}, checkpoint={latest}")
 
 if __name__ == "__main__":
     main()
