@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foundation 004 — Chat</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:18px;background:#10131b;color:#edf0f7;font-family:-apple-system,Arial,sans-serif}
+main{max-width:760px;margin:auto}h1{font-size:24px}a{color:#8fd8c7}
+.card{background:#1a2030;border:1px solid #30394d;border-radius:14px;padding:16px;margin:16px 0}
+textarea,input,select{width:100%;background:#101622;color:#fff;border:1px solid #3b465d;border-radius:9px;padding:12px;margin:6px 0;font:inherit}
+button{border:0;border-radius:9px;padding:12px 15px;background:#64d9c3;color:#071510;font-weight:700;margin:5px 4px 5px 0}
+.small{font-size:13px;color:#9ca8bb;line-height:1.5}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101622;border-radius:9px;padding:12px;min-height:90px;line-height:1.6}
+</style></head><body><main>
+<h1>Chat — Language Foundation 004</h1>
+<p class="small"><a href="./index.html">← Dashboard</a> · <a href="./data-manager.html">Data Manager</a></p>
+<section class="card">
+<p class="small">This page generates text <b>only</b> from your own trained checkpoint stored on this device. There is no pretrained model and no AI API behind it, so answers are only as good as your training data and steps. It is a text-completion model, not instruction-tuned chat yet.</p>
+<label class="small">Checkpoint<select id="ckptSelect"><option value="">— loading —</option></select></label>
+<pre id="status">Checking for checkpoints…</pre>
+<textarea id="prompt" placeholder="Starting text, e.g. the cat">the</textarea>
+<label class="small">Max new tokens<input type="number" id="maxTokens" value="80" min="5" max="400"></label>
+<label class="small">Temperature (0 = most predictable, 1 = more random)<input type="number" id="temp" value="0.8" min="0" max="1.5" step="0.1"></label>
+<button id="genBtn">Generate from my model</button>
+<pre id="output">Generated text will appear here.</pre>
+</section></main>
+<script src="./tokenizer.js"></script>
+<script src="./storage.js"></script>
+<script src="./model.js"></script>
+<script src="./trainer.js"></script>
+<script>
+let trainer = null;
+async function loadSelected() {
+  const id = document.getElementById('ckptSelect').value;
+  const status = document.getElementById('status');
+  trainer = null;
+  if (!id) { status.textContent = 'No trained checkpoint exists on this device yet. Import data, train a tokenizer, then train the model on the Dashboard. Nothing will be generated until then — no fake replies.'; return; }
+  const ckpt = await Storage004.get('checkpoints', id);
+  trainer = Trainer004.fromCheckpoint(ckpt);
+  status.textContent = 'Loaded "'+ckpt.name+'" (step '+ckpt.step+', '+trainer.model.paramCount().toLocaleString()+' parameters, vocabulary '+trainer.tokenizer.vocabSize+').';
+}
+document.getElementById('ckptSelect').onchange = loadSelected;
+document.getElementById('genBtn').onclick = () => {
+  const out = document.getElementById('output');
+  if (!trainer) { out.textContent = 'No checkpoint loaded. Train the model first — this page will not invent a reply.'; return; }
+  out.textContent = 'Generating on CPU…';
+  setTimeout(() => {
+    try { out.textContent = trainer.generate(document.getElementById('prompt').value,
+      Number(document.getElementById('maxTokens').value)||80,
+      Number(document.getElementById('temp').value)); }
+    catch(e) { out.textContent = 'Error: '+e.message; }
+  }, 30);
+};
+(async () => {
+  const ckpts = (await Storage004.getAll('checkpoints')).sort((a,b)=>b.createdAt-a.createdAt);
+  const sel = document.getElementById('ckptSelect'); sel.innerHTML='';
+  if (!ckpts.length) { sel.innerHTML='<option value="">— no checkpoints —</option>'; }
+  for (const c of ckpts) { const o=document.createElement('option'); o.value=c.id;
+    o.textContent=c.name+' · step '+c.step+' · '+new Date(c.createdAt).toLocaleString(); sel.appendChild(o); }
+  await loadSelected();
+})();
+</script></body></html>
