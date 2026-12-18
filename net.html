@@ -1,0 +1,173 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phone AI Network</title>
+<style>body{font-family:sans-serif;padding:16px;background:#111;color:#eee}
+button{font-size:18px;padding:12px 20px;margin:4px 4px 4px 0}
+pre{white-space:pre-wrap;font-size:16px}
+canvas{background:#1b1b1b;border-radius:8px;width:100%;max-width:360px;display:block;margin-top:8px}</style></head>
+<body>
+<h2>Phone GPU network</h2>
+<p>A 1-16-1 neural network learns y = sin(3x) from random weights.<br>
+White dots = target. Cyan line = what the network predicts.</p>
+<button id="start">Start training</button>
+<button id="save">Save weights</button>
+<pre id="out">Tap Start.</pre>
+<canvas id="cv" width="340" height="240"></canvas>
+<script>
+const H=16,N=64,TOTAL=6000,PER=20;
+const out=document.getElementById('out');
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+let device,pipeline,bind,pbuf,sbuf,rbuf,running=false,step=0;
+let latest=new Float32Array(52);
+const xs=new Float32Array(N),ys=new Float32Array(N);
+for(let i=0;i<N;i++){xs[i]=-1+2*i/(N-1);ys[i]=Math.sin(3*xs[i]);}
+
+function predict(p,x){
+  let s=p[48];
+  for(let j=0;j<H;j++)s+=p[32+j]*Math.tanh(p[j]*x+p[16+j]);
+  return s;
+}
+function draw(p){
+  const W=cv.width,Hh=cv.height;
+  ctx.clearRect(0,0,W,Hh);
+  const X=x=>(x+1)/2*(W-20)+10;
+  const Y=y=>Hh/2-y*(Hh/2-20)/1.3;
+  ctx.strokeStyle='#444';ctx.beginPath();ctx.moveTo(10,Y(0));ctx.lineTo(W-10,Y(0));ctx.stroke();
+  ctx.fillStyle='#fff';
+  for(let i=0;i<N;i++){ctx.beginPath();ctx.arc(X(xs[i]),Y(ys[i]),2.5,0,7);ctx.fill();}
+  ctx.strokeStyle='#4dd0e1';ctx.lineWidth=3;ctx.beginPath();
+  for(let k=0;k<=120;k++){
+    const x=-1+2*k/120,y=predict(p,x);
+    if(k===0)ctx.moveTo(X(x),Y(y));else ctx.lineTo(X(x),Y(y));
+  }
+  ctx.stroke();ctx.lineWidth=1;
+}
+draw(latest);
+
+const code=`
+@group(0) @binding(0) var<storage,read> xs: array<f32>;
+@group(0) @binding(1) var<storage,read> ys: array<f32>;
+@group(0) @binding(2) var<storage,read_write> p: array<f32>;
+@group(0) @binding(3) var<storage,read_write> st: array<f32>;
+var<workgroup> err: array<f32,64>;
+
+fn adam(idx: u32, g: f32, t: f32) {
+  let m = 0.9*st[idx] + 0.1*g;
+  let v = 0.999*st[49u+idx] + 0.001*g*g;
+  st[idx] = m;
+  st[49u+idx] = v;
+  let mh = m / (1.0 - pow(0.9, t));
+  let vh = v / (1.0 - pow(0.999, t));
+  p[idx] = p[idx] - 0.01 * mh / (sqrt(vh) + 0.00000001);
+}
+
+@compute @workgroup_size(64)
+fn main(@builtin(local_invocation_id) lid: vec3<u32>) {
+  let i = lid.x;
+  let t = p[50] + 1.0;
+  var pred = p[48];
+  for (var j = 0u; j < 16u; j++) {
+    pred = pred + p[32u+j] * tanh(p[j] * xs[i] + p[16u+j]);
+  }
+  err[i] = pred - ys[i];
+  workgroupBarrier();
+
+  let sc = 2.0 / 64.0;
+  if (i < 16u) {
+    let w1 = p[i];
+    let b1 = p[16u+i];
+    let w2 = p[32u+i];
+    var g0 = 0.0;
+    var g1 = 0.0;
+    var g2 = 0.0;
+    for (var k = 0u; k < 64u; k++) {
+      let h = tanh(w1 * xs[k] + b1);
+      let e = err[k];
+      g2 = g2 + e * h;
+      let dh = e * w2 * (1.0 - h * h);
+      g0 = g0 + dh * xs[k];
+      g1 = g1 + dh;
+    }
+    adam(i, sc * g0, t);
+    adam(16u + i, sc * g1, t);
+    adam(32u + i, sc * g2, t);
+  }
+  if (i == 0u) {
+    var gb = 0.0;
+    var ls = 0.0;
+    for (var k = 0u; k < 64u; k++) {
+      gb = gb + err[k];
+      ls = ls + err[k] * err[k];
+    }
+    adam(48u, sc * gb, t);
+    p[49] = ls / 64.0;
+    p[50] = t;
+  }
+}`;
+
+async function init(){
+  if(!navigator.gpu){out.textContent='WebGPU not available.';return false;}
+  const adapter=await navigator.gpu.requestAdapter();
+  if(!adapter){out.textContent='No GPU adapter.';return false;}
+  device=await adapter.requestDevice();
+  device.onuncapturederror=e=>{out.textContent='GPU ERROR: '+e.error.message;running=false;};
+  const mk=d=>{const b=device.createBuffer({size:d.byteLength,
+    usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+    device.queue.writeBuffer(b,0,d);return b;};
+  const xb=mk(xs),yb=mk(ys);
+  pbuf=device.createBuffer({size:256,
+    usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST});
+  sbuf=device.createBuffer({size:512,
+    usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+  rbuf=device.createBuffer({size:208,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+  const module=device.createShaderModule({code});
+  pipeline=device.createComputePipeline({layout:'auto',compute:{module,entryPoint:'main'}});
+  bind=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
+    {binding:0,resource:{buffer:xb}},{binding:1,resource:{buffer:yb}},
+    {binding:2,resource:{buffer:pbuf}},{binding:3,resource:{buffer:sbuf}}]});
+  return true;
+}
+
+async function frame(){
+  if(!running)return;
+  try{
+    const enc=device.createCommandEncoder();
+    const pass=enc.beginComputePass();
+    pass.setPipeline(pipeline);pass.setBindGroup(0,bind);
+    for(let k=0;k<PER;k++)pass.dispatchWorkgroups(1);
+    pass.end();
+    enc.copyBufferToBuffer(pbuf,0,rbuf,0,208);
+    device.queue.submit([enc.finish()]);
+    await rbuf.mapAsync(GPUMapMode.READ);
+    latest=new Float32Array(rbuf.getMappedRange().slice(0));
+    rbuf.unmap();
+    step+=PER;
+    draw(latest);
+    out.textContent='step '+step+' / '+TOTAL+'\nloss = '+latest[49].toExponential(3);
+    if(step<TOTAL)requestAnimationFrame(frame);
+    else{running=false;out.textContent+='\n\nDone. Tap Start to retrain from new random weights.';}
+  }catch(e){running=false;out.textContent='ERROR: '+e.message;}
+}
+
+document.getElementById('start').onclick=async()=>{
+  try{
+    if(running)return;
+    if(!device){if(!(await init()))return;}
+    const p0=new Float32Array(64);
+    for(let j=0;j<H;j++){
+      p0[j]=(Math.random()*2-1)*3;
+      p0[16+j]=(Math.random()*2-1);
+      p0[32+j]=(Math.random()*2-1)*0.5;
+    }
+    device.queue.writeBuffer(pbuf,0,p0);
+    device.queue.writeBuffer(sbuf,0,new Float32Array(128));
+    step=0;running=true;frame();
+  }catch(e){out.textContent='ERROR: '+e.message;}
+};
+document.getElementById('save').onclick=()=>{
+  const blob=new Blob([latest.slice(0,49)],{type:'application/octet-stream'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download='weights_net.bin';a.click();
+};
+</script></body></html>
