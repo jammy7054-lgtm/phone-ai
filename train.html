@@ -1,0 +1,107 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phone AI Trainer</title>
+<style>body{font-family:sans-serif;padding:16px;background:#111;color:#eee}
+button{font-size:18px;padding:12px 20px;margin:4px 4px 4px 0}
+pre{white-space:pre-wrap;font-size:16px}</style></head>
+<body>
+<h2>Phone GPU trainer</h2>
+<p>Goal: learn y = 3x - 1, starting from w=0, b=0</p>
+<button id="start">Start training</button>
+<button id="save">Save weights</button>
+<pre id="out">Tap Start.</pre>
+<script>
+const out=document.getElementById('out');
+const N=64;
+let device,pipeline,bind,pbuf,rbuf,running=false,step=0,latest=[0,0,0];
+
+const code=`
+@group(0) @binding(0) var<storage,read> xs: array<f32>;
+@group(0) @binding(1) var<storage,read> ys: array<f32>;
+@group(0) @binding(2) var<storage,read_write> p: array<f32>;
+var<workgroup> gw: array<f32,64>;
+var<workgroup> gb: array<f32,64>;
+var<workgroup> ls: array<f32,64>;
+@compute @workgroup_size(64)
+fn main(@builtin(local_invocation_id) lid: vec3<u32>){
+  let i = lid.x;
+  let w = p[0];
+  let b = p[1];
+  let e = (w*xs[i] + b) - ys[i];
+  gw[i] = e*xs[i];
+  gb[i] = e;
+  ls[i] = e*e;
+  workgroupBarrier();
+  for (var s = 32u; s > 0u; s = s / 2u) {
+    if (i < s) {
+      gw[i] += gw[i+s];
+      gb[i] += gb[i+s];
+      ls[i] += ls[i+s];
+    }
+    workgroupBarrier();
+  }
+  if (i == 0u) {
+    let n = 64.0;
+    let lr = 0.1;
+    p[0] = w - lr * 2.0 * gw[0] / n;
+    p[1] = b - lr * 2.0 * gb[0] / n;
+    p[2] = ls[0] / n;
+  }
+}`;
+
+async function init(){
+  if(!navigator.gpu){out.textContent='WebGPU not available.';return false;}
+  const adapter=await navigator.gpu.requestAdapter();
+  device=await adapter.requestDevice();
+  const xs=new Float32Array(N),ys=new Float32Array(N);
+  for(let i=0;i<N;i++){xs[i]=-1+2*i/(N-1);ys[i]=3*xs[i]-1;}
+  const mk=(data)=>{const b=device.createBuffer({size:data.byteLength,
+    usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+    device.queue.writeBuffer(b,0,data);return b;};
+  const xb=mk(xs),yb=mk(ys);
+  pbuf=device.createBuffer({size:16,
+    usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST});
+  device.queue.writeBuffer(pbuf,0,new Float32Array([0,0,0,0]));
+  rbuf=device.createBuffer({size:16,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+  const module=device.createShaderModule({code});
+  pipeline=device.createComputePipeline({layout:'auto',compute:{module,entryPoint:'main'}});
+  bind=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
+    {binding:0,resource:{buffer:xb}},
+    {binding:1,resource:{buffer:yb}},
+    {binding:2,resource:{buffer:pbuf}}]});
+  return true;
+}
+
+async function frame(){
+  if(!running)return;
+  const enc=device.createCommandEncoder();
+  const pass=enc.beginComputePass();
+  pass.setPipeline(pipeline);pass.setBindGroup(0,bind);
+  for(let k=0;k<20;k++)pass.dispatchWorkgroups(1);
+  pass.end();
+  enc.copyBufferToBuffer(pbuf,0,rbuf,0,16);
+  device.queue.submit([enc.finish()]);
+  await rbuf.mapAsync(GPUMapMode.READ);
+  latest=Array.from(new Float32Array(rbuf.getMappedRange().slice(0)));
+  rbuf.unmap();
+  step+=20;
+  out.textContent='step '+step+'\nw = '+latest[0].toFixed(4)+'  (target 3)\nb = '+latest[1].toFixed(4)+'  (target -1)\nloss = '+latest[2].toExponential(3);
+  if(step<2000)requestAnimationFrame(frame);
+  else{running=false;out.textContent+='\n\nDone.';}
+}
+
+document.getElementById('start').onclick=async()=>{
+  try{
+    if(running)return;
+    if(!device){if(!(await init()))return;}
+    device.queue.writeBuffer(pbuf,0,new Float32Array([0,0,0,0]));
+    step=0;running=true;frame();
+  }catch(e){out.textContent='ERROR: '+e.message;}
+};
+document.getElementById('save').onclick=()=>{
+  const blob=new Blob([new Float32Array(latest.slice(0,2))],{type:'application/octet-stream'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download='weights.bin';a.click();
+};
+</script></body></html>
